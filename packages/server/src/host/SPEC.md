@@ -1388,3 +1388,7 @@ The host samples timer delay and resident memory once a second with one unrefere
 The existing health check keeps its plain response. Loopback clients can read aggregate process counters
 at `GET /health/performance`. No session data, workspace paths or settings are included. The sampler stops
 with the server. Spec reads share an asynchronous per-root scan. File-list invalidation remains independent.
+
+The `codexAdmission` object on that endpoint exposes engine-wide numeric counts for large
+requests, queued work, wait durations, cancellations, rejections and decode retries.
+The host reads a snapshot through the agent barrel. It never exposes individual requests.

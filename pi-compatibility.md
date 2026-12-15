@@ -728,3 +728,14 @@ Pi AI 1.10.0 serializes both input prefixes in `responseInputsEqual`. The existi
 also compares ordinary JSON items structurally in wire key order, falling back to JSON serialization
 for uncertain cases. Remove this hunk once upstream avoids full-prefix serialization with equivalent
 continuation semantics. Keep the independent Anthropic SSE hunk until its own removal gate passes.
+
+## BetterRail R5 Codex decoded-body admission
+
+Pi AI 1.10.0 stops on an initial WebSocket API error. HTTP retries use the general transient
+error policy and neither transport bounds the number of large requests across sessions.
+The Codex Responses hunks in the existing Pi AI patch consult the optional BetterRail admission
+hook after serialization. The agent module owns the queue and retry policy. Remove the hook
+when upstream exposes equivalent full-stream admission and pre-generation refusal handling,
+or replace it with a supported transport hook covering both paths. Verify the concurrency,
+cancellation, bounded retry and no-replay tests against the replacement. This gate is independent
+of the R4 continuation comparison and Anthropic framing fixes.

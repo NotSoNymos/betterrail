@@ -38,7 +38,93 @@ index d17cd6fa26e15081af504c0d5670439609ff6578..d628bc96f2e952181e5181d41384e696
 diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-responses.js
 --- a/dist/api/openai-codex-responses.js
 +++ b/dist/api/openai-codex-responses.js
-@@ -1128,6 +1128,31 @@
+@@ -170,6 +170,7 @@
+             stopReason: "pending",
+             timestamp: Date.now(),
+         };
++        let admission;
+         try {
+             const apiKey = options?.apiKey;
+             if (!apiKey) {
+@@ -193,6 +194,8 @@
+             const httpTimeoutMs = normalizeTimeoutMs(options?.timeoutMs);
+             const websocketConnectTimeoutMs = normalizeTimeoutMs(options?.websocketConnectTimeoutMs);
+             const transport = options?.transport || "auto";
++            admission = await globalThis[Symbol.for("betterrail.codex.admission.v1")]?.begin(Buffer.byteLength(bodyJson), options?.signal);
++            if (options?.signal?.aborted) throw new Error("Request was aborted");
+             let startEmitted = false;
+             const websocketDisabledForSession = transport !== "sse" && isWebSocketSseFallbackActive(cacheSessionId);
+             if (websocketDisabledForSession) {
+@@ -203,6 +206,7 @@
+                 let retriedWebSocketConnectionLimit = false;
+                 let retriedMissingWebSocketContinuation = false;
+                 while (true) {
++                    if (options?.signal?.aborted) throw new Error("Request was aborted");
+                     websocketStarted = false;
+                     try {
+                         await processWebSocketStream(resolveCodexWebSocketUrl(model.baseUrl), body, websocketHeaders, output, stream, model, () => {
+@@ -226,6 +230,12 @@
+                     }
+                     catch (error) {
+                         const aborted = options?.signal?.aborted;
++                        const frame = error instanceof CodexApiError ? error.payload : undefined;
++                        if (!aborted && !startEmitted && frame?.type === "error" &&
++                            admission?.isBusy(frame.status, frame.error) &&
++                            await admission.retry(undefined, options?.maxRetryDelayMs)) {
++                            continue;
++                        }
+                         const connectionLimitBeforeStart = !websocketStarted && isWebSocketConnectionLimitReachedError(error);
+                         const previousResponseNotFound = isPreviousResponseNotFoundError(error);
+                         if (!aborted && previousResponseNotFound && !retriedMissingWebSocketContinuation) {
+@@ -271,6 +281,7 @@
+                 if (options?.signal?.aborted) {
+                     throw new Error("Request was aborted");
+                 }
++                let decodedBodyBusy = false;
+                 try {
+                     const headerTimeoutSignal = httpTimeoutMs !== undefined && httpTimeoutMs > 0 ? AbortSignal.timeout(httpTimeoutMs) : undefined;
+                     const combinedSignal = combineAbortSignals([options?.signal, headerTimeoutSignal]);
+@@ -296,7 +307,19 @@
+                         break;
+                     }
+                     const errorText = await response.text();
+-                    if (attempt < maxRetries && isRetryableError(response.status, errorText)) {
++                    if (admission && response.status === 503) {
++                        let detail;
++                        try { detail = JSON.parse(errorText)?.error; }
++                        catch { /* Ordinary non-JSON service error. */ }
++                        decodedBodyBusy = detail?.type === "request_body_busy";
++                        if (!startEmitted && admission.isBusy(response.status, detail) &&
++                            await admission.retry(getRetryAfterDelayMs(response.headers), options?.maxRetryDelayMs)) {
++                            // Admission retries have their own bound, independent of transient retries.
++                            attempt--;
++                            continue;
++                        }
++                    }
++                    if (!decodedBodyBusy && attempt < maxRetries && isRetryableError(response.status, errorText)) {
+                         const retryAfterDelayMs = getRetryAfterDelayMs(response.headers);
+                         const delayMs = retryAfterDelayMs === undefined
+                             ? BASE_DELAY_MS * 2 ** attempt
+@@ -318,6 +341,7 @@
+                             throw new Error("Request was aborted");
+                         }
+                     }
++                    if (decodedBodyBusy) throw error;
+                     lastError = error instanceof Error ? error : new Error(String(error));
+                     // Network errors are retryable
+                     if (attempt < maxRetries &&
+@@ -353,6 +377,9 @@
+             output.errorMessage = formatProviderError(normalizeProviderError(error));
+             stream.push({ type: "error", reason: output.stopReason, error: output });
+             stream.end();
++        }
++        finally {
++            admission?.release();
+         }
+     })();
+     return stream;
+@@ -1127,8 +1154,33 @@
+     const { input: _input, previous_response_id: _previousResponseId, max_output_tokens: _maxOutputTokens, ...rest } = body;
      return rest;
  }
 +function equalWireValue(a, b, depth) {
@@ -71,3 +157,4 @@ diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-response
 +    return true;
  }
  function requestBodiesMatchExceptInput(a, b) {
+     return JSON.stringify(requestBodyWithoutInput(a)) === JSON.stringify(requestBodyWithoutInput(b));
