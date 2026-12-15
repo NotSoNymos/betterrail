@@ -7,6 +7,8 @@ export interface DiskSessionSnapshot {
 	readonly title: string;
 	readonly firstPrompt?: string;
 	readonly lastActivityAt: number;
+	readonly messageCount: number;
+	readonly updatedAt: number;
 }
 
 interface CachedSnapshot {

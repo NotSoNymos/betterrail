@@ -27,7 +27,13 @@ function fixture() {
 	let loads = 0;
 	const load = (): DiskSessionSnapshot => {
 		loads++;
-		return { entries: [], title: readFileSync(path, "utf8"), lastActivityAt: 0 };
+		return {
+			entries: [],
+			title: readFileSync(path, "utf8"),
+			lastActivityAt: 0,
+			messageCount: 0,
+			updatedAt: 0,
+		};
 	};
 	return { directory, path, load, loads: () => loads };
 }
@@ -121,7 +127,13 @@ test("the character limit admits only what fits and never evicts a valid snapsho
 	const a = fixture();
 	const b = fixture();
 	const large = fixture();
-	const oneSize = JSON.stringify({ entries: [], title: "first", lastActivityAt: 0 }).length;
+	const oneSize = JSON.stringify({
+		entries: [],
+		title: "first",
+		lastActivityAt: 0,
+		messageCount: 0,
+		updatedAt: 0,
+	}).length;
 	const cache = new DiskSessionCache(10, oneSize);
 	for (let scan = 0; scan < 2; scan++) {
 		cache.read(a.path, a.load);

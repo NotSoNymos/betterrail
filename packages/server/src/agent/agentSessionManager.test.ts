@@ -5047,3 +5047,29 @@ test("disk snapshot cache preserves an unfamiliar persisted message role without
 			open.mockRestore();
 		}
 	}));
+
+test("session lists reuse a disk snapshot without streaming every transcript through Pi", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-perf-");
+		const { id } = writeFinishedDiskSession(cwd);
+		const workspace = { id: "ws-perf", projectId: "p-perf", cwd };
+		const [expected] = await SessionManager.list(cwd);
+		if (!expected) throw new Error("Missing fixture");
+		const list = jest.spyOn(SessionManager, "list");
+		const open = jest.spyOn(SessionManager, "open");
+		try {
+			await initializeSessionStates([workspace]);
+			for (let i = 0; i < 2; i++) {
+				const [row] = await listSessions(workspace.id, cwd);
+				expect(row?.sessionId).toBe(id);
+				expect(row?.messageCount).toBe(expected.messageCount);
+				expect(row?.updatedAt).toBe(expected.modified.getTime());
+				expect(await listSessionStates([workspace])).toHaveLength(1);
+			}
+			expect(list).not.toHaveBeenCalled();
+			expect(open).toHaveBeenCalledTimes(1);
+		} finally {
+			list.mockRestore();
+			open.mockRestore();
+		}
+	}));

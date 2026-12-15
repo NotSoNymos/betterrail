@@ -471,8 +471,8 @@ re-opened transcripts provider-valid.
     instead of blocking host startup, while the later snapshot keeps failing until the file is repaired.
     Receipt writes are serialized and atomic.
     Disk-only state reads reuse a bounded in-memory `diskSessionCache` projection, never an attached
-    `SessionManager` or a final `SessionState`. The existing strict header scan and pi listing still run
-    before each authoritative read. A snapshot keeps the title, first prompt, last branch activity and
+    `SessionManager` or a final `SessionState`. The strict header scan runs before discovery. Lists use cached message counts and activity
+    timestamps for detached sessions and skip parsing live transcripts. Mutations retain Pi listing. A snapshot keeps the title, first prompt, last branch activity and
     `sessionState`'s minimal entries from the last user prompt onward (the whole branch when there is no
     user prompt); older entries cannot affect the latest run or an unsuperseded interactive call. Known
     message formats drop text, image bytes, tool arguments and result bodies, and an assistant message keeps

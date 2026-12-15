@@ -1,0 +1,44 @@
+name: BetterRail Linux x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/pi-1.10-session-list]
+permissions:
+  contents: read
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
+  HUSKY: '0'
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+        working-directory: packages/server
+      - run: bun test src/agent/agentSessionManager.test.ts src/agent/diskSessionCache.test.ts src/agent/sessionState.test.ts
+        working-directory: packages/server
+      - run: bun run build:binary
+      - name: Package Linux binary
+        run: |
+          install -m755 apps/cli/dist/thinkrail betterrail
+          ./betterrail --version
+          tar -czf betterrail-linux-x64.tar.gz betterrail LICENSE
+          sha256sum betterrail-linux-x64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: betterrail-linux-x64
+          path: |
+            betterrail-linux-x64.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
