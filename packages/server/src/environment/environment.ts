@@ -115,6 +115,7 @@ export function applyHostEnvironment(options: { platform?: NodeJS.Platform } = {
 	stored.vars.forEach(({ name, value }, index) => {
 		if (!skippedVars.has(index) && !launchKeys.has(nameKey(name))) process.env[name] = value;
 	});
+	process.env.BILI_PI_INLINE ??= "0";
 	const agentDirInvalid = issues.some((issue) => issue.field === "agentDir");
 	if (
 		stored.agentDir !== undefined &&

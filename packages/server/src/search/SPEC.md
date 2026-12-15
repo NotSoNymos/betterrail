@@ -225,3 +225,6 @@ images, HTML, markdown), the same path as a preview tab; a plan has no preview.
 - Hit ids are stable (`kind:id[:locator]`) so the browser can keep a selection across replies; a
   transcript hit's locator is its message's pi entry id (`HistoryEntry.entryId`), never its index,
   which compaction shifts (`messageIndex` stays the jump target).
+
+Root invalidations can carry changed paths and a truncation flag. The file list always expires.
+The spec cache independently decides whether the paths could affect a spec.

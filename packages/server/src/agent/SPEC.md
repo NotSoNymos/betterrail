@@ -2238,3 +2238,6 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   session's **create-time template snapshot** — a template saved mid-session is **NOT** seen by an
   already-open session's typed-through path (pi passes unknown `/name` text through verbatim). The
   composer's `/` menu path is always fresh via `template.list` (see `templates/SPEC.md` freshness rule).
+
+The R4 pi-ai patch avoids allocating two full Codex WebSocket input strings on every continuation.
+The upstream check and removal gate are recorded in `pi-compatibility.md`.

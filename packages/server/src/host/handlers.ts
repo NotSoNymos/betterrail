@@ -227,7 +227,7 @@ import {
 	updateComment,
 } from "../reviews";
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
-import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
+import { evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
 import { cancelSpeechInstall, installSpeech, removeSpeech } from "../speech";
 import {
 	deleteTemplate,
@@ -435,7 +435,6 @@ async function archiveTeardown(ws: Workspace, reclaim: boolean): Promise<void> {
 function archiveWorkspace(id: string, reclaim = true): void {
 	const ws = forgetWorkspace(id);
 	if (!ws) return;
-	evictSpecIndex(ws.id);
 	evictSpecRoot(ws.worktreePath);
 	removeWorkspaceReviews(ws.id);
 	forgetWorkspaceChanges(ws.id);
@@ -826,10 +825,10 @@ const handlers: WsHandlers = {
 				project_present: projects.some((project) => !isChatsContainer(project)) ? "yes" : "no",
 			}),
 		),
-	"project.hasSpecs": (params) => {
+	"project.hasSpecs": async (params) => {
 		const { projectId } = params;
 		const project = listProjects().find((p) => p.id === projectId);
-		return { hasSpecs: project ? projectHasSpecs(project.path) : false };
+		return { hasSpecs: project ? await projectHasSpecs(project.path) : false };
 	},
 	"project.close": (params) => {
 		repositoryProject(params.id);

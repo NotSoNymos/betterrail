@@ -35,3 +35,39 @@ index d17cd6fa26e15081af504c0d5670439609ff6578..d628bc96f2e952181e5181d41384e696
              if (event.type === "message_start") {
                  sawMessageStart = true;
              }
+diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-responses.js
+--- a/dist/api/openai-codex-responses.js
++++ b/dist/api/openai-codex-responses.js
+@@ -1128,6 +1128,31 @@
+     return rest;
+ }
++function equalWireValue(a, b, depth) {
++    if (a === b) return true;
++    if (!a || !b || typeof a !== "object" || typeof b !== "object" || depth > 64) return false;
++    if (typeof a.toJSON === "function" || typeof b.toJSON === "function") return false;
++    if (Array.isArray(a)) {
++        if (!Array.isArray(b) || a.length !== b.length) return false;
++        for (let i = 0; i < a.length; i++) {
++            if (!equalWireValue(a[i], b[i], depth + 1)) return false;
++        }
++        return true;
++    }
++    if (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype) return false;
++    const keys = Object.keys(a);
++    const other = Object.keys(b);
++    if (keys.length !== other.length) return false;
++    for (let i = 0; i < keys.length; i++) {
++        const key = keys[i];
++        if (key !== other[i] || !equalWireValue(a[key], b[key], depth + 1)) return false;
++    }
++    return true;
++}
+ function responseInputsEqual(a, b) {
+-    return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
++    if (a.length !== b.length) return false;
++    for (let i = 0; i < a.length; i++) {
++        if (!equalWireValue(a[i], b[i], 0) && JSON.stringify([a[i]]) !== JSON.stringify([b[i]])) return false;
++    }
++    return true;
+ }
+ function requestBodiesMatchExceptInput(a, b) {

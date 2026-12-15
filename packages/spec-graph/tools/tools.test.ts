@@ -1097,3 +1097,15 @@ test("spec_update rejects set on a list field and preserves comments + non-diale
 		expect(file).toContain("tags: [t]");
 	});
 });
+
+test("concurrent spec creations cannot claim the same id", async () => {
+	await withRoot(async (root) => {
+		const results = await Promise.all(
+			["one.md", "two.md"].map((path) =>
+				run("spec_create", { path, id: "only", type: "module-design", title: "Only" }, root),
+			),
+		);
+		expect(results.filter((r) => text(r).includes("already in use"))).toHaveLength(1);
+		expect(["one.md", "two.md"].filter((p) => existsSync(join(root, p)))).toHaveLength(1);
+	});
+});

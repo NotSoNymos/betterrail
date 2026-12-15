@@ -15,7 +15,7 @@ import { removeWorkspaceArtifacts } from "../artifacts";
 import { forgetWorkspaceChanges } from "../changes";
 import { logger } from "../log";
 import { removeWorkspaceReviews } from "../reviews";
-import { evictSpecIndex } from "../spec";
+import { evictSpecRoot } from "../spec";
 import { closeWorkspaceTerminals } from "../terminal";
 import { trashFile } from "../trash";
 import { forgetWorkspaceTurns } from "../turns";
@@ -188,7 +188,7 @@ async function runChatDeletion(workspace: Workspace): Promise<void> {
 	});
 	closeWorkspaceTerminals(id);
 	stopWatch(id);
-	evictSpecIndex(id);
+	evictSpecRoot(cwd);
 	removeWorkspaceReviews(id);
 	forgetWorkspaceChanges(id);
 	forgetWorkspaceTurns(id);

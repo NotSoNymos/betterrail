@@ -208,7 +208,10 @@ Explicit mutations and agent access are unaffected. The .git metadata tree canno
   descendants the call does not list (a deleted folder): a path the classifier rejects then contributes
   `unknown`, never false-clean — the same rule as a null filename.
 - **Public surface (barrel):** `ensureWatch`, `notifyWorkspacePathsChanged`, `stopWatch`, `stopAllWatches`,
-  `setWatchPublisher`, `setRepoMetaPublisher`, `setWatchStartedPublisher`, `setSkillPathClassifier`,
+  `watchExclusions`, `setWatchPublisher`, `setRepoMetaPublisher`, `setWatchStartedPublisher`, `setSkillPathClassifier`,
   `setIgnoredPathsResolver`.
 - **Allowed deps:** `persistence` (workspace lookup), `log`; `contracts` (payload type); Bun/Node.
 - **Forbidden:** `host`; sibling features; any pi package.
+
+`watchExclusions` also supplies the literal directory predicate for background spec reads. The scanner
+loads it per rebuild. The Linux watcher still reads it once per watch.

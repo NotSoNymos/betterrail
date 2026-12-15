@@ -883,3 +883,28 @@ spellingPreserving(
 		});
 	},
 );
+
+test("async scans preserve order, share a scan and respect directory boundaries", async () => {
+	const root = mkdtempSync(join(tmpdir(), "r4-spec-"));
+	try {
+		for (const name of ["heavy", "heavy-src", "é", "e\u0301", "A", "b", ".git"]) {
+			mkdirSync(join(root, name), { recursive: true });
+			writeFileSync(
+				join(root, name, "SPEC.md"),
+				`---\nid: shared\ntype: module-design\ntitle: ${name}\n---\n`,
+			);
+		}
+		const i = new SpecIndex(root);
+		const sync = i.contentEntries();
+		const first = i.readAsync();
+		expect(i.readAsync()).toBe(first);
+		const filtered = i.readAsync((path) => path === "heavy");
+		expect((await first).contentEntries()).toEqual(sync);
+		expect((await filtered).contentEntries()).toEqual(
+			sync.filter((e) => e.path !== "heavy/SPEC.md"),
+		);
+		expect((await i.readAsync()).graph()).toEqual(i.graph());
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});

@@ -12,7 +12,7 @@ import {
 	SPEC_TYPES,
 	serializeFrontmatter,
 } from "../core/index.ts";
-import { errorResult, getIndex, scaffoldBody, stringEnum, textResult } from "./shared.ts";
+import { errorResult, scaffoldBody, stringEnum, textResult, withMutation } from "./shared.ts";
 
 const parameters = Type.Object({
 	path: Type.String({
@@ -48,39 +48,40 @@ export function registerSpecCreate(pi: ExtensionAPI): void {
 			"spec_create — create a new spec file with scaffolded frontmatter (id/type/title/links) and heading stubs.",
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
-			const resolved = resolveSpecPath(ctx.cwd, params.path);
-			if ("error" in resolved) return errorResult(resolved.error);
-			const { rel, abs } = resolved;
+			return withMutation(ctx.cwd, (index) => {
+				const resolved = resolveSpecPath(ctx.cwd, params.path);
+				if ("error" in resolved) return errorResult(resolved.error);
+				const { rel, abs } = resolved;
 
-			const index = getIndex(ctx.cwd);
-			if (existsSync(abs)) return errorResult(`File already exists: ${rel}`);
-			if (index.graph().nodes.has(params.id)) {
-				return errorResult(`Spec id "${params.id}" is already in use.`);
-			}
+				if (existsSync(abs)) return errorResult(`File already exists: ${rel}`);
+				if (index.graph().nodes.has(params.id)) {
+					return errorResult(`Spec id "${params.id}" is already in use.`);
+				}
 
-			const fm: Frontmatter = { [FIELDS.id]: params.id, [FIELDS.type]: params.type };
-			if (params.status !== undefined) fm[FIELDS.status] = params.status;
-			fm[FIELDS.title] = params.title;
-			if (params.parent !== undefined) fm[FIELDS.parent] = params.parent;
-			if (params.dependsOn?.length) fm[FIELDS.dependsOn] = params.dependsOn;
-			if (params.references?.length) fm[FIELDS.references] = params.references;
-			if (params.implements?.length) fm[FIELDS.implements] = params.implements;
-			if (params.covers?.length) fm[FIELDS.covers] = params.covers;
-			if (params.tags?.length) fm[FIELDS.tags] = params.tags;
+				const fm: Frontmatter = { [FIELDS.id]: params.id, [FIELDS.type]: params.type };
+				if (params.status !== undefined) fm[FIELDS.status] = params.status;
+				fm[FIELDS.title] = params.title;
+				if (params.parent !== undefined) fm[FIELDS.parent] = params.parent;
+				if (params.dependsOn?.length) fm[FIELDS.dependsOn] = params.dependsOn;
+				if (params.references?.length) fm[FIELDS.references] = params.references;
+				if (params.implements?.length) fm[FIELDS.implements] = params.implements;
+				if (params.covers?.length) fm[FIELDS.covers] = params.covers;
+				if (params.tags?.length) fm[FIELDS.tags] = params.tags;
 
-			const content = `${serializeFrontmatter(fm)}\n${scaffoldBody(params.type)}`;
-			if (!isSpec(parseFile(content).frontmatter)) {
-				return errorResult(
-					`Refusing to write ${rel}: the frontmatter would not be a spec (id and type must be non-empty).`,
-				);
-			}
-			try {
-				mkdirSync(dirname(abs), { recursive: true });
-				writeFileSync(abs, content, { encoding: "utf8", flag: "wx" });
-			} catch (err) {
-				return errorResult(`Failed to write ${rel}: ${(err as Error).message}`);
-			}
-			return textResult(`Created ${rel} (id: ${params.id}).`, { path: rel, id: params.id });
+				const content = `${serializeFrontmatter(fm)}\n${scaffoldBody(params.type)}`;
+				if (!isSpec(parseFile(content).frontmatter)) {
+					return errorResult(
+						`Refusing to write ${rel}: the frontmatter would not be a spec (id and type must be non-empty).`,
+					);
+				}
+				try {
+					mkdirSync(dirname(abs), { recursive: true });
+					writeFileSync(abs, content, { encoding: "utf8", flag: "wx" });
+				} catch (err) {
+					return errorResult(`Failed to write ${rel}: ${(err as Error).message}`);
+				}
+				return textResult(`Created ${rel} (id: ${params.id}).`, { path: rel, id: params.id });
+			});
 		},
 	});
 }

@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyHostEnvironment, hostEnvironmentStatus, updateHostEnvironment } from "./index";
 
+const originalInline = process.env.BILI_PI_INLINE;
 const originalDataDir = process.env.THINKRAIL_DATA_DIR;
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const TEST_VARS = ["TR_ENV_A", "TR_ENV_B", "tr_env_b"];
@@ -16,10 +17,13 @@ beforeEach(() => {
 	agentDir = mkdtempSync(join(tmpdir(), "thinkrail-env-agent-"));
 	process.env.THINKRAIL_DATA_DIR = dataDir;
 	delete process.env.PI_CODING_AGENT_DIR;
+	delete process.env.BILI_PI_INLINE;
 	applyHostEnvironment();
 });
 
 afterEach(() => {
+	if (originalInline === undefined) delete process.env.BILI_PI_INLINE;
+	else process.env.BILI_PI_INLINE = originalInline;
 	rmSync(dataDir, { recursive: true, force: true });
 	rmSync(agentDir, { recursive: true, force: true });
 	for (const name of TEST_VARS) delete process.env[name];
@@ -161,4 +165,19 @@ test("elsewhere names stay case-sensitive", () => {
 	applyHostEnvironment({ platform: "linux" });
 	expect(process.env.TR_ENV_B).toBe("stored");
 	expect(hostEnvironmentStatus().launchOverridden).toEqual([]);
+});
+
+test("external compression by default, explicit environment setting and launch overrides win", () => {
+	expect(process.env.BILI_PI_INLINE).toBe("0");
+	const result = updateHostEnvironment({ vars: [{ name: "BILI_PI_INLINE", value: "1" }] });
+	expect(result.ok).toBe(true);
+	expect(hostEnvironmentStatus().restartRequired).toBe(true);
+	expect(process.env.BILI_PI_INLINE).toBe("0");
+	delete process.env.BILI_PI_INLINE;
+	applyHostEnvironment();
+	expect(String(process.env.BILI_PI_INLINE)).toBe("1");
+	process.env.BILI_PI_INLINE = "0";
+	applyHostEnvironment();
+	expect(process.env.BILI_PI_INLINE).toBe("0");
+	expect(hostEnvironmentStatus().launchOverridden).toEqual(["BILI_PI_INLINE"]);
 });

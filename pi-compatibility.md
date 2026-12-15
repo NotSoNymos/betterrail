@@ -721,3 +721,10 @@ wire capability checks and React presentation are deliberate ThinkRail behavior.
 [[submodule-server-agent-mcp]] and [[submodule-server-agent]]. A pi upgrade does not silently remove
 or weaken them. Reusing an upstream policy is a separate compatibility/product decision, not an
 assumption that similarly named APIs have identical semantics.
+
+## BetterRail R4 Codex continuation comparison
+
+Pi AI 1.10.0 serializes both input prefixes in `responseInputsEqual`. The existing Bun patch
+also compares ordinary JSON items structurally in wire key order, falling back to JSON serialization
+for uncertain cases. Remove this hunk once upstream avoids full-prefix serialization with equivalent
+continuation semantics. Keep the independent Anthropic SSE hunk until its own removal gate passes.

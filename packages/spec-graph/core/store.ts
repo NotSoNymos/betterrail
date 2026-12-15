@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative, sep, win32 } from "node:path";
 import { buildGraph, type SpecGraph } from "./graph.ts";
 import { FIELDS, type Frontmatter, isSpec, parseFile, scalar } from "./parse.ts";
@@ -189,6 +190,45 @@ function toRel(root: string, abs: string): string {
 	return relative(root, abs).split(sep).join("/");
 }
 
+function candidatesIn(dirents: Dirent[]): WalkEntry[] {
+	const candidates: WalkEntry[] = [];
+	for (const dirent of dirents) {
+		if (dirent.isDirectory()) {
+			if (!IGNORED_DIRS.has(dirent.name)) candidates.push(toWalkEntry(dirent.name, true));
+		} else if (dirent.isFile() && dirent.name.endsWith(SPEC_FILE_EXTENSION)) {
+			candidates.push(toWalkEntry(dirent.name, false));
+		}
+	}
+	return candidates.sort(compareWalkEntries);
+}
+
+function parseEntry(
+	root: string,
+	abs: string,
+	info: { mtimeMs: number; size: number },
+	content: string,
+): CacheEntry {
+	const { frontmatter } = parseFile(content);
+	return {
+		rel: toRel(root, abs),
+		mtimeMs: info.mtimeMs,
+		size: info.size,
+		content: isSpec(frontmatter) ? content : "",
+		frontmatter,
+	};
+}
+
+function view(specs: SpecFileRecord[]) {
+	return {
+		graph: () => buildGraph(specs.map((r) => ({ path: r.rel, frontmatter: r.frontmatter }))),
+		contentEntries: () =>
+			specs.map((r) => ({ path: r.rel, content: r.content, frontmatter: r.frontmatter })),
+		recordForId: (id: string) => specs.find((r) => scalar(r.frontmatter, FIELDS.id) === id),
+	};
+}
+
+type TreeItem = { abs: string; directory: boolean; children?: TreeItem[]; entry?: CacheEntry };
+
 export class SpecIndex {
 	private readonly root: string;
 	private readonly cache = new Map<string, CacheEntry>();
@@ -202,23 +242,78 @@ export class SpecIndex {
 		return join(this.root, rel);
 	}
 
+	private pending: Promise<ReturnType<typeof view>> | undefined;
+	private filter: ((path: string) => boolean) | undefined;
+	readAsync(skip?: (path: string) => boolean): Promise<ReturnType<typeof view>> {
+		if (this.pending && this.filter !== skip) return this.pending.then(() => this.readAsync(skip));
+		if (!this.pending) {
+			this.filter = skip;
+			this.pending = this.scanAsync(skip).finally(() => {
+				this.pending = undefined;
+				this.filter = undefined;
+			});
+		}
+		return this.pending;
+	}
+
+	private async scanAsync(skip?: (path: string) => boolean) {
+		const root: TreeItem = { abs: this.root, directory: true };
+		const queue = [root];
+		const load = async (item: TreeItem) => {
+			const { abs } = item;
+			if (item.directory) {
+				const files = await readdir(abs, { withFileTypes: true }).catch(() => []);
+				item.children = [];
+				for (const c of candidatesIn(files)) {
+					const path = join(abs, c.name);
+					if (c.directory && skip?.(toRel(this.root, path))) continue;
+					const child = { abs: path, directory: c.directory };
+					item.children.push(child);
+					queue.push(child);
+				}
+				return;
+			}
+			const info = await stat(abs).catch(() => null);
+			if (!info?.isFile()) return;
+			const cached = this.cache.get(abs);
+			if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
+				item.entry = cached;
+				return;
+			}
+			const content = await readFile(abs, "utf8").catch(() => null);
+			if (content !== null) item.entry = parseEntry(this.root, abs, info, content);
+		};
+		for (let i = 0; i < queue.length; ) {
+			const batch = queue.slice(i, i + 16);
+			await Promise.all(batch.map(load));
+			i += batch.length;
+			if (i % 256 < batch.length) await new Promise<void>((resolve) => setImmediate(resolve));
+		}
+		const records: SpecFileRecord[] = [];
+		const keep = new Set<string>();
+		const collect = (item: TreeItem) => {
+			if (item.children) for (const child of item.children) collect(child);
+			const e = item.entry;
+			if (!e) return;
+			keep.add(item.abs);
+			this.cache.set(item.abs, e);
+			if (isSpec(e.frontmatter))
+				records.push({ abs: item.abs, rel: e.rel, content: e.content, frontmatter: e.frontmatter });
+		};
+		collect(root);
+		for (const key of this.cache.keys()) if (!keep.has(key)) this.cache.delete(key);
+		this.graphCache = null;
+		return view(records);
+	}
+
 	private *walk(dir: string): Generator<string> {
-		let dirents: import("node:fs").Dirent[];
+		let dirents: Dirent[];
 		try {
 			dirents = readdirSync(dir, { withFileTypes: true });
 		} catch {
 			return;
 		}
-		const candidates: WalkEntry[] = [];
-		for (const dirent of dirents) {
-			if (dirent.isDirectory()) {
-				if (!IGNORED_DIRS.has(dirent.name)) candidates.push(toWalkEntry(dirent.name, true));
-			} else if (dirent.isFile() && dirent.name.endsWith(SPEC_FILE_EXTENSION)) {
-				candidates.push(toWalkEntry(dirent.name, false));
-			}
-		}
-		candidates.sort(compareWalkEntries);
-		for (const candidate of candidates) {
+		for (const candidate of candidatesIn(dirents)) {
 			const abs = join(dir, candidate.name);
 			if (candidate.directory) yield* this.walk(abs);
 			else yield abs;
@@ -247,14 +342,7 @@ export class SpecIndex {
 					if (this.cache.delete(abs)) changed = true;
 					continue;
 				}
-				const { frontmatter } = parseFile(content);
-				entry = {
-					rel: toRel(this.root, abs),
-					mtimeMs: stat.mtimeMs,
-					size: stat.size,
-					content: isSpec(frontmatter) ? content : "",
-					frontmatter,
-				};
+				entry = parseEntry(this.root, abs, stat, content);
 				this.cache.set(abs, entry);
 				changed = true;
 			}
@@ -278,21 +366,17 @@ export class SpecIndex {
 	graph(): SpecGraph {
 		const specs = this.scan();
 		if (this.graphCache === null) {
-			this.graphCache = buildGraph(specs.map((r) => ({ path: r.rel, frontmatter: r.frontmatter })));
+			this.graphCache = view(specs).graph();
 		}
 		return this.graphCache;
 	}
 
 	contentEntries(): SpecContentEntry[] {
-		return this.scan().map((r) => ({
-			path: r.rel,
-			content: r.content,
-			frontmatter: r.frontmatter,
-		}));
+		return view(this.scan()).contentEntries();
 	}
 
 	recordForId(id: string): SpecFileRecord | undefined {
-		return this.scan().find((r) => scalar(r.frontmatter, FIELDS.id) === id);
+		return view(this.scan()).recordForId(id);
 	}
 
 	pathForId(id: string): string | undefined {

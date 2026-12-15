@@ -55,7 +55,7 @@ export function registerSpecSearch(pi: ExtensionAPI): void {
 				MAX_SPEC_SEARCH_LIMIT,
 				requested > 0 ? requested : DEFAULT_SPEC_SEARCH_LIMIT,
 			);
-			const { hits, total } = searchSpecs(getSectionIndex(ctx.cwd), params.query, {
+			const { hits, total } = searchSpecs(await getSectionIndex(ctx.cwd), params.query, {
 				limit,
 				...(params.type !== undefined ? { type: params.type } : {}),
 				...(params.tag !== undefined ? { tag: params.tag } : {}),

@@ -1,4 +1,10 @@
-import type { SpecGraphNode, SpecGraphSnapshot } from "@thinkrail/contracts";
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
+import type {
+	SpecGraphNode,
+	SpecGraphSnapshot,
+	WorkspaceFsChangedPayload,
+} from "@thinkrail/contracts";
 import {
 	FIELDS,
 	indexSections,
@@ -11,32 +17,7 @@ import {
 	searchSpecs,
 } from "pi-spec-graph/core";
 import { loadWorkspaces } from "../persistence";
-
-const indexes = new Map<string, SpecIndex>();
-
-function indexFor(workspaceId: string, root: string): SpecIndex {
-	let index = indexes.get(workspaceId);
-	if (!index) {
-		index = new SpecIndex(root);
-		indexes.set(workspaceId, index);
-	}
-	return index;
-}
-
-export function evictSpecIndex(workspaceId: string): void {
-	indexes.delete(workspaceId);
-}
-
-const projectIndexes = new Map<string, SpecIndex>();
-
-function rootIndexFor(root: string): SpecIndex {
-	let index = projectIndexes.get(root);
-	if (!index) {
-		index = new SpecIndex(root);
-		projectIndexes.set(root, index);
-	}
-	return index;
-}
+import { watchExclusions } from "../watch";
 
 export interface SpecSnapshotEntry {
 	readonly path: string;
@@ -48,21 +29,43 @@ export interface SpecSnapshotEntry {
 
 const SNAPSHOT_TTL_MS = 60_000;
 const SNAPSHOT_ROOTS = 8;
-const snapshots = new Map<string, { at: number; entries: readonly SpecSnapshotEntry[] }>();
-const rebuilding = new Map<string, Promise<void>>();
 
+type Root = {
+	index: SpecIndex;
+	cached?: {
+		at: number;
+		graph: SpecGraphSnapshot;
+		entries: readonly SpecSnapshotEntry[];
+		contents: SpecContentEntry[];
+	};
+	dirty: boolean;
+	possibleFolders: Set<string>;
+	pending: Promise<void> | null;
+	wantSections: boolean;
+};
+const roots = new Map<string, Root>();
 const MAX_SECTION_INDEX_ROOTS = 4;
 const sectionIndexes = new Map<string, SectionIndex>();
-const sectionsWanted = new Set<string>();
-
-function readEntries(root: string): SpecContentEntry[] {
-	try {
-		return rootIndexFor(root).contentEntries();
-	} catch {
-		return [];
-	}
+function rootFor(path: string): Root {
+	const state = roots.get(path) ?? {
+		index: new SpecIndex(path),
+		dirty: true,
+		possibleFolders: new Set<string>(),
+		pending: null,
+		wantSections: false,
+	};
+	roots.delete(path);
+	roots.set(path, state);
+	prune();
+	return state;
 }
 
+function prune() {
+	for (const [path, state] of roots) {
+		if (roots.size <= SNAPSHOT_ROOTS) break;
+		if (!state.pending && state.cached) evictSpecRoot(path);
+	}
+}
 function snapshotOf(entries: readonly SpecContentEntry[]): SpecSnapshotEntry[] {
 	return entries.map((entry) => {
 		const id = scalar(entry.frontmatter, FIELDS.id) ?? "";
@@ -92,40 +95,80 @@ export interface SpecSnapshot {
 	readonly rebuilding: Promise<void> | null;
 }
 
+async function refresh(root: string, state: Root, now: number) {
+	const before = state.cached;
+	const possible = [...state.possibleFolders];
+	state.possibleFolders.clear();
+	const scan = state.dirty || !before || now - before.at >= SNAPSHOT_TTL_MS;
+	state.dirty = false;
+	const skip = scan || possible.length > 0 ? watchExclusions(root) : () => false;
+	if (
+		scan ||
+		(
+			await Promise.all(
+				possible.map(
+					async (path) =>
+						!skip(path) && (await lstat(join(root, path)).catch(() => null))?.isDirectory(),
+				),
+			)
+		).some(Boolean)
+	) {
+		const snapshot = await state.index.readAsync(skip);
+		if (roots.get(root) !== state) return;
+		const contents = snapshot.contentEntries();
+		state.cached = {
+			at: now,
+			graph: toWire(snapshot.graph()),
+			entries: snapshotOf(contents),
+			contents,
+		};
+	}
+	if (
+		roots.get(root) === state &&
+		state.cached &&
+		(state.wantSections || (state.cached !== before && sectionIndexes.has(root)))
+	) {
+		storeSections(root, state.cached.contents);
+		state.wantSections = false;
+	}
+}
+
+function rebuild(root: string, state: Root, now: number): Promise<void> | null {
+	if (state.pending) return state.pending;
+	if (
+		state.cached &&
+		!state.dirty &&
+		!state.wantSections &&
+		state.possibleFolders.size === 0 &&
+		now - state.cached.at < SNAPSHOT_TTL_MS
+	)
+		return null;
+	state.pending = refresh(root, state, now)
+		.then(async () => {
+			if (
+				roots.get(root) === state &&
+				(state.dirty || state.wantSections || state.possibleFolders.size)
+			)
+				await refresh(root, state, Date.now());
+		})
+		.catch(() => {
+			state.dirty = true;
+		})
+		.finally(() => {
+			state.pending = null;
+			prune();
+		});
+	return state.pending;
+}
+
 export function specSnapshot(root: string, now = Date.now()): SpecSnapshot {
-	const cached = snapshots.get(root);
-	if (!cached) return { entries: [], built: false, rebuilding: scheduleSnapshotRebuild(root) };
-	snapshots.delete(root);
-	snapshots.set(root, cached);
-	const pending =
-		now - cached.at >= SNAPSHOT_TTL_MS
-			? scheduleSnapshotRebuild(root)
-			: (rebuilding.get(root) ?? null);
-	return { entries: cached.entries, built: true, rebuilding: pending };
+	const state = rootFor(root);
+	return {
+		entries: state.cached?.entries ?? [],
+		built: !!state.cached,
+		rebuilding: rebuild(root, state, now),
+	};
 }
-
-function scheduleSnapshotRebuild(root: string): Promise<void> {
-	const pending = rebuilding.get(root);
-	if (pending) return pending;
-	const { promise, resolve } = Promise.withResolvers<void>();
-	rebuilding.set(root, promise);
-	setImmediate(() => {
-		if (rebuilding.get(root) === promise) {
-			rebuilding.delete(root);
-			const entries = readEntries(root);
-			snapshots.delete(root);
-			snapshots.set(root, { at: Date.now(), entries: snapshotOf(entries) });
-			if (sectionsWanted.delete(root) || sectionIndexes.has(root)) storeSections(root, entries);
-			for (const oldest of snapshots.keys()) {
-				if (snapshots.size <= SNAPSHOT_ROOTS) break;
-				evictSpecRoot(oldest);
-			}
-		}
-		resolve();
-	});
-	return promise;
-}
-
 export interface SpecSections {
 	readonly built: boolean;
 	readonly rebuilding: Promise<void> | null;
@@ -135,50 +178,66 @@ export interface SpecSections {
 const NO_SECTIONS = { hits: [], total: 0 };
 
 export function specSections(root: string, now = Date.now()): SpecSections {
+	const state = rootFor(root);
 	const index = sectionIndexes.get(root);
-	if (!index) {
-		sectionsWanted.add(root);
-		return { built: false, rebuilding: scheduleSnapshotRebuild(root), search: () => NO_SECTIONS };
+	if (!index) state.wantSections = true;
+	else {
+		sectionIndexes.delete(root);
+		sectionIndexes.set(root, index);
 	}
-	sectionIndexes.delete(root);
-	sectionIndexes.set(root, index);
 	return {
-		built: true,
-		rebuilding: specSnapshot(root, now).rebuilding,
-		search: (query, limit) => searchSpecs(index, query, { limit }),
+		built: !!index,
+		rebuilding: rebuild(root, state, now),
+		search: (query, limit) => (index ? searchSpecs(index, query, { limit }) : NO_SECTIONS),
 	};
 }
 
-export function invalidateSpecSnapshot(root: string): void {
-	const cached = snapshots.get(root);
-	if (cached) snapshots.set(root, { at: Number.NEGATIVE_INFINITY, entries: cached.entries });
-}
-
-export function evictSpecRoot(root: string): void {
-	snapshots.delete(root);
-	rebuilding.delete(root);
-	projectIndexes.delete(root);
-	sectionIndexes.delete(root);
-	sectionsWanted.delete(root);
-}
-
-export function projectHasSpecs(root: string): boolean {
-	const index = rootIndexFor(root);
-	try {
-		for (const node of index.graph().nodes.values()) {
-			if (node.type !== "task-spec") return true;
+export function invalidateSpecSnapshot(
+	root: string,
+	changes?: Pick<WorkspaceFsChangedPayload, "paths" | "truncated">,
+) {
+	const state = roots.get(root);
+	if (!state || state.dirty) return;
+	if (!changes || changes.truncated) {
+		state.dirty = true;
+		return;
+	}
+	for (const path of changes.paths) {
+		if (
+			path.endsWith(".md") ||
+			path === ".thinkrail/watch-exclude" ||
+			state.cached?.entries.some((e) => e.path.startsWith(`${path}/`)) ||
+			state.possibleFolders.size >= 100
+		) {
+			state.dirty = true;
+			return;
 		}
-		return false;
-	} catch {
-		return false;
+		state.possibleFolders.add(path);
 	}
 }
 
-export function specGraph(workspaceId: string): SpecGraphSnapshot {
+export function evictSpecRoot(root: string) {
+	roots.delete(root);
+	sectionIndexes.delete(root);
+}
+
+async function graphOf(root: string, policy: "cached" | "revalidate" = "cached") {
+	const state = rootFor(root);
+	if (policy === "revalidate" && !state.pending) state.dirty = true;
+	await rebuild(root, state, Date.now());
+	return state.cached?.graph ?? { nodes: [] };
+}
+export async function projectHasSpecs(root: string): Promise<boolean> {
+	return (await graphOf(root, "revalidate")).nodes.some((n) => n.type !== "task-spec");
+}
+
+export async function specGraph(workspaceId: string): Promise<SpecGraphSnapshot> {
 	const ws = loadWorkspaces().find((w) => w.id === workspaceId);
 	if (!ws) throw new Error(`Unknown workspace: ${workspaceId}`);
+	return graphOf(ws.worktreePath);
+}
 
-	const graph = indexFor(ws.id, ws.worktreePath).graph();
+function toWire(graph: import("pi-spec-graph/core").SpecGraph): SpecGraphSnapshot {
 	const nodes: SpecGraphNode[] = [...graph.nodes.values()].map((node) => {
 		const status = scalar(node.frontmatter, FIELDS.status);
 		const parent = scalar(node.frontmatter, FIELDS.parent);

@@ -1025,3 +1025,18 @@ test.skipIf(process.platform === "win32")(
 		});
 	},
 );
+
+test("local performance readings preserve the health contract", async () => {
+	const { port } = await boot({ port: 0, host: "127.0.0.1", portMode: "exact" });
+	const origin = `http://127.0.0.1:${port}`;
+	expect(await (await fetch(`${origin}/health`)).text()).toBe("ok");
+	const res = await fetch(`${origin}/health/performance`);
+	expect(res.headers.get("cache-control")).toBe("no-store");
+	expect(await res.json()).toMatchObject({
+		intervalMs: 1000,
+		lagMs: expect.any(Number),
+		rssBytes: expect.any(Number),
+		heapUsedBytes: expect.any(Number),
+	});
+	expect((await fetch(`${origin}/health/performance`, { method: "POST" })).status).toBe(404);
+});

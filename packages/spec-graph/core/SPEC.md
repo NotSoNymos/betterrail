@@ -205,3 +205,9 @@ validation still see every spec.
 - The read paths carry the same obligation the other way: `grepSpecs` splits on `\n`, drops a trailing
   `\r` and a leading BOM before matching, so an anchored pattern behaves identically on an LF spec, a
   CRLF spec, and a BOM-prefixed one — the BOM would otherwise hide line 1 from every `^` pattern.
+
+## Asynchronous snapshots
+
+`SpecIndex.readAsync` walks the filesystem in bounded batches and yields between batches. Reads
+preserve the synchronous API's sorted depth-first order and file metadata cache. The optional
+directory predicate applies only to this index's reads. Standalone synchronous callers retain their API.

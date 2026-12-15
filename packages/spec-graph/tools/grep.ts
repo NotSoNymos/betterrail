@@ -53,7 +53,7 @@ export function registerSpecGrep(pi: ExtensionAPI): void {
 			const index = getIndex(ctx.cwd);
 			let result: GrepResult;
 			try {
-				result = grepSpecs(index.contentEntries(), {
+				result = grepSpecs((await index.readAsync()).contentEntries(), {
 					pattern: params.pattern,
 					...(params.regex !== undefined ? { regex: params.regex } : {}),
 					...(params.ignoreCase !== undefined ? { ignoreCase: params.ignoreCase } : {}),

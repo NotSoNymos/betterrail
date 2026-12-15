@@ -33,7 +33,7 @@ export function registerSpecGet(pi: ExtensionAPI): void {
 			"spec_get — look up one spec by id: its frontmatter, resolved links, and path (read the body with `read`).",
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
-			const graph = getIndex(ctx.cwd).graph();
+			const graph = (await getIndex(ctx.cwd).readAsync()).graph();
 			const node = graph.nodes.get(params.id);
 			if (!node) return errorResult(`No spec with id "${params.id}".`);
 
