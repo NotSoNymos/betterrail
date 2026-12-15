@@ -17,7 +17,8 @@ The host lazily builds a snapshot, shares concurrent reads, and keeps at most ei
 Markdown events, directory changes, rule edits and incomplete change lists mark it dirty.
 The next read revalidates it. A 60 second TTL covers missed watcher events, including an unavailable
 watcher. A change during a scan prevents that result from being marked fresh. An evicted scan cannot
-publish into its replacement. The graph and project setup wait for a cold or stale scan. Palette reads
+publish into its replacement. The graph waits for a cold or stale scan. Welcome may open before a workspace watcher exists,
+so its one-time project setup check joins any pending scan or revalidates the root. Palette reads
 can use the previous snapshot while waiting and tokenize sections only on demand for up to four roots.
 
 ## Boundary

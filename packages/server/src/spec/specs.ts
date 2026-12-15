@@ -221,13 +221,14 @@ export function evictSpecRoot(root: string) {
 	sectionIndexes.delete(root);
 }
 
-async function graphOf(root: string) {
+async function graphOf(root: string, policy: "cached" | "revalidate" = "cached") {
 	const state = rootFor(root);
+	if (policy === "revalidate" && !state.pending) state.dirty = true;
 	await rebuild(root, state, Date.now());
 	return state.cached?.graph ?? { nodes: [] };
 }
 export async function projectHasSpecs(root: string): Promise<boolean> {
-	return (await graphOf(root)).nodes.some((n) => n.type !== "task-spec");
+	return (await graphOf(root, "revalidate")).nodes.some((n) => n.type !== "task-spec");
 }
 
 export async function specGraph(workspaceId: string): Promise<SpecGraphSnapshot> {

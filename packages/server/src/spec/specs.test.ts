@@ -90,8 +90,9 @@ test("projectHasSpecs ignores ephemeral task-specs — only a durable spec signa
 			join(root, "SPEC.md"),
 			"---\nid: real\ntype: module-design\ntitle: Real\n---\n\n## Body\n",
 		);
-		invalidateSpecSnapshot(root);
 		expect(await projectHasSpecs(root)).toBe(true);
+		rmSync(join(root, "SPEC.md"));
+		expect(await projectHasSpecs(root)).toBe(false);
 		evictSpecRoot(root);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
