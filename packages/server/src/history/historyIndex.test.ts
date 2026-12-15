@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, SystemMessage, Usage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { extractSession } from "./extract";
+import { extractSession, extractSessionFile } from "./extract";
 import { getHistoryIndex, HistoryIndex, makeSnippet, matchesTerms } from "./historyIndex";
 import { defaultSessionDirFor, writeFixtureSession } from "./testFixtures";
 
@@ -21,6 +21,38 @@ describe("HistoryIndex.search", () => {
 	afterEach(() => {
 		setSystemTime();
 		rmSync(dir, { recursive: true, force: true });
+	});
+
+	test("chunked search matches Pi extraction with long lines, Unicode, tool output and an incomplete tail", async () => {
+		const { path } = writeFixtureSession(dir, {
+			id: "big",
+			cwd: "/work",
+			messages: [
+				{ role: "user", text: "я🚀".repeat(120000), timestamp: 1 },
+				{
+					role: "assistant",
+					content: [
+						{ type: "thinking", thinking: "private" },
+						{ type: "text", text: "visible" },
+					],
+					timestamp: 2,
+				},
+				{
+					role: "toolResult",
+					toolCallId: "t",
+					toolName: "read",
+					content: [{ type: "text", text: "x".repeat(600000) }],
+					details: { x: "blob" },
+					isError: false,
+					timestamp: 3,
+				},
+				{ role: "assistant", text: "final", timestamp: 4 },
+			],
+		});
+		appendFileSync(path, '\n{broken\n{"type":"session_info","name":"имя"}');
+		const original = readFileSync(path, "utf8");
+		expect(await extractSessionFile(path)).toEqual(extractSession(original));
+		expect(readFileSync(path, "utf8")).toBe(original);
 	});
 
 	test("(a) AND-matches terms and orders hits by recency across sessions", async () => {

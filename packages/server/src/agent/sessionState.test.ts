@@ -6,6 +6,7 @@ import type { InteractiveTools } from "../extensions";
 import {
 	deriveSessionState as deriveState,
 	diskStateEntries,
+	liveStateEntries,
 	type SessionStateInputs,
 } from "./sessionState";
 
@@ -466,4 +467,30 @@ test("disk state projections preserve modern and legacy replies and malformed re
 		expect(compact).toEqual(full);
 		expect(compact.needsInput !== null).toBe(pending);
 	}
+});
+
+test("live state walks the leaf branch only through the most recent user", () => {
+	const user = {
+		type: "message",
+		id: "a",
+		parentId: "older",
+		message: { role: "user", content: "test", timestamp: 1 },
+		timestamp: "",
+	} as SessionEntry;
+	const child: SessionEntry = {
+		type: "custom",
+		id: "b",
+		parentId: "a",
+		customType: "goal",
+		timestamp: "",
+		data: null,
+	};
+	const entries = liveStateEntries({
+		getLeafEntry: () => child,
+		getEntry: (id) => {
+			expect(id).toBe("a");
+			return user;
+		},
+	});
+	expect(entries).toEqual([user, child]);
 });

@@ -73,6 +73,7 @@ import {
 } from "../extensions";
 import { displayTranscriptMessages } from "../history";
 import { findImageBlock, type ImageBlock, type ImageSource, projectImages } from "../images";
+import { live as liveServer } from "../live";
 import { logger } from "../log";
 import {
 	dataDir,
@@ -154,7 +155,7 @@ import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
-import { deriveSessionState, diskStateEntries } from "./sessionState";
+import { deriveSessionState, diskStateEntries, liveStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import {
 	assessRespondability,
@@ -443,8 +444,10 @@ function backgroundWorkActive(entry: Entry): boolean {
 
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
-	return deriveSessionState({
-		entries: entry.session.sessionManager.getBranch(),
+	return (liveServer.current?.state.deriveSessionState ?? deriveSessionState)({
+		entries: (liveServer.current?.state.liveStateEntries ?? liveStateEntries)(
+			entry.session.sessionManager,
+		),
 		isStreaming: entry.session.isStreaming,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: backgroundWorkActive(entry),
@@ -561,10 +564,17 @@ function diskStateRecord(
 function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 	const branch = manager.getBranch();
 	const last = branch.at(-1);
+	const entries = manager.getEntries();
+	const created = Date.parse(manager.getHeader()?.timestamp ?? "");
+	const file = manager.getSessionFile();
 	return {
-		entries: diskStateEntries(branch),
+		...diskListStats(
+			entries,
+			Number.isFinite(created) ? created : file ? statSync(file).mtimeMs : 0,
+		),
+		entries: (liveServer.current?.state.diskStateEntries ?? diskStateEntries)(branch),
 		title: displayedSessionTitle(manager.getSessionName()),
-		...firstPromptOf(manager.getEntries()),
+		...firstPromptOf(entries),
 		lastActivityAt: last ? Date.parse(last.timestamp) || 0 : 0,
 	};
 }
@@ -578,7 +588,7 @@ function stateFromDisk(
 	snapshot: DiskSessionSnapshot,
 	legacy = false,
 ): SessionState {
-	return deriveSessionState({
+	return (liveServer.current?.state.deriveSessionState ?? deriveSessionState)({
 		entries: snapshot.entries,
 		isStreaming: false,
 		pendingMessageCount: 0,
@@ -683,8 +693,10 @@ export function nudgeSession(
 
 function recordSettlement(entry: Entry, terminal: AgentSettlement | null): void {
 	const sessionId = entry.session.sessionId;
-	const observed = deriveSessionState({
-		entries: entry.session.sessionManager.getBranch(),
+	const observed = (liveServer.current?.state.deriveSessionState ?? deriveSessionState)({
+		entries: (liveServer.current?.state.liveStateEntries ?? liveStateEntries)(
+			entry.session.sessionManager,
+		),
 		isStreaming: false,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: false,
@@ -1859,6 +1871,42 @@ async function listSessionInfosStrict(
 	return infos;
 }
 
+type TranscriptRef = SessionFileIdentity & { path: string };
+
+// Discovery only needs identity. Do not ask Pi to parse every live transcript.
+// Keep the strict Pi listing for destructive operations and recovery.
+async function transcriptRefs(
+	cwd: string,
+	excludedPaths: ReadonlySet<string> = new Set(),
+): Promise<TranscriptRef[]> {
+	const refs: TranscriptRef[] = [];
+	for (const file of await scanSessionFiles(cwd, excludedPaths)) {
+		if (!file.ok) throw file.error;
+		refs.push({ ...file.identity, path: file.path });
+	}
+	diskSessionCache.retainDirectory(
+		defaultSessionDirectory(cwd),
+		new Set([...excludedPaths, ...refs.map((ref) => resolve(ref.path))]),
+	);
+	return refs;
+}
+
+// Match Pi 1.10.0's message count and activity time on the already opened snapshot.
+function diskListStats(entries: readonly SessionEntry[], fallback: number) {
+	let messageCount = 0;
+	let latest = 0;
+	for (const entry of entries) {
+		if (entry.type !== "message") continue;
+		messageCount++;
+		const message = entry.message;
+		if (message.role !== "user" && message.role !== "assistant") continue;
+		const time =
+			typeof message.timestamp === "number" ? message.timestamp : Date.parse(entry.timestamp);
+		if (time > latest) latest = time;
+	}
+	return { messageCount, updatedAt: latest || fallback };
+}
+
 async function listSessionsInternal(workspaceId: string, cwd: string): Promise<SessionSummary[]> {
 	const live: SessionSummary[] = [];
 	const liveIds = new Set<string>();
@@ -1870,28 +1918,29 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 		live.push(summaryOf(sessionId, entry));
 		liveIds.add(sessionId);
 	}
-	const infos = await listSessionInfosStrict(cwd, liveFiles);
+	const infos = await transcriptRefs(cwd, liveFiles);
 	const disk: SessionSummary[] = infos
 		.filter(
 			(info) =>
 				info.cwd === cwd && !liveIds.has(info.id) && !isSessionDeleted(info.id, workspaceId),
 		)
-		.map((info) => {
+		.map<SessionSummary>((info) => {
 			const snapshot = readDiskSnapshot(info.path);
 			return {
 				sessionId: info.id,
 				workspaceId,
-				title: displayedSessionTitle(info.name),
+				title: snapshot.title,
 				...(snapshot.firstPrompt ? { firstPrompt: snapshot.firstPrompt } : {}),
 				model: null,
 				thinkingLevel: "medium",
 				isStreaming: false,
-				messageCount: info.messageCount,
-				updatedAt: info.modified.getTime(),
+				messageCount: snapshot.messageCount,
+				updatedAt: snapshot.updatedAt,
 				live: false,
 				state: stateFromDisk(info.id, snapshot),
 			};
-		});
+		})
+		.sort((a, b) => b.updatedAt - a.updatedAt);
 	return [...live, ...disk];
 }
 
@@ -1905,9 +1954,9 @@ export interface SessionStateWorkspace {
 	cwd: string;
 }
 
-async function listBaselineSessionInfos(cwd: string): Promise<SessionInfo[]> {
+async function listBaselineSessionInfos(cwd: string): Promise<TranscriptRef[]> {
 	try {
-		return await listSessionInfosStrict(cwd);
+		return await transcriptRefs(cwd);
 	} catch (error) {
 		log.warn(`session baseline is skipping unreadable transcripts for ${cwd}`, error);
 		return SessionManager.list(cwd);
@@ -1931,13 +1980,13 @@ async function collectSessionStateSources(
 	workspaces: readonly SessionStateWorkspace[],
 	baseline: boolean,
 ): Promise<CollectedSessionState[]> {
-	const discovered: { workspace: SessionStateWorkspace; infos: SessionInfo[] }[] = [];
+	const discovered: { workspace: SessionStateWorkspace; infos: TranscriptRef[] }[] = [];
 	for (const workspace of workspaces) {
 		discovered.push({
 			workspace,
 			infos: baseline
 				? await listBaselineSessionInfos(workspace.cwd)
-				: await listSessionInfosStrict(workspace.cwd),
+				: await transcriptRefs(workspace.cwd),
 		});
 	}
 	const records: CollectedSessionState[] = [];
@@ -1955,7 +2004,7 @@ async function collectSessionStateSources(
 				...entryFirstPrompt(entry),
 			},
 			lastActivityAt: () => {
-				const last = entry.session.sessionManager.getBranch().at(-1);
+				const last = entry.session.sessionManager.getLeafEntry();
 				return last ? Date.parse(last.timestamp) || 0 : 0;
 			},
 			publish: () => {
@@ -2368,7 +2417,7 @@ export async function readFinalAssistantTexts(
 	}
 	if (onDisk.length === 0) return texts;
 	const wanted = new Set(onDisk);
-	for (const info of await SessionManager.list(cwd)) {
+	for (const info of await listBaselineSessionInfos(cwd)) {
 		if (info.cwd !== cwd || !wanted.has(info.id) || texts.has(info.id)) continue;
 		texts.set(
 			info.id,

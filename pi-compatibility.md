@@ -495,7 +495,10 @@ restart and toggle-reload regressions on upgrades.
 - **Disk session state cache** — [[submodule-server-agent]], `diskSessionCache.ts` and
   `sessionState.ts`. Pi 1.10.0's public `SessionManager.open` still reads and parses the whole transcript;
   repeated state reads retain only a bounded, file-stamped projection of the branch facts ThinkRail's
-  state derivation uses. Pi's own listing and the host's strict preflight remain authoritative. Remove
+  state derivation uses. For list and state requests the host scans headers and derives
+  message count and user/assistant activity from the same snapshot as state. Keep parity with
+  pi's buildSessionInfo until its public API supports filtered or incremental listing.
+  Strict Pi listing remains for mutation and recovery. Remove
   this cache when pi offers a cached/indexed read API that supplies the branch facts without reopening
   unchanged files. On upgrades run `diskSessionCache.test.ts`, both full-branch and projected cases in
   `sessionState.test.ts`, and the manager's disk-cache/strict-listing regressions; no model context or

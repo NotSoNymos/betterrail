@@ -20,6 +20,11 @@ single source of truth and a duplicate/replayed frame is harmless (one extra ref
 state). Chosen over per-path client-side tree patching (would make the client a second source of
 truth) and visible-panel polling (laggy, wasteful over Tailscale).
 
+On Linux, `.thinkrail/watch-exclude` can list literal workspace-relative directory paths, one per
+line (no globs, blank lines and # comments allowed). A new watcher reads this optional regular file
+(up to 64 KiB) once. Restart after changes. Skipped subtrees get no automatic filesystem refresh.
+Explicit mutations and agent access are unaffected. The .git metadata tree cannot be excluded.
+
 ## Boundary
 
 - **Owns:** the watcher registry + its lifecycle: `ensureWatch(workspaceId)` (idempotent and

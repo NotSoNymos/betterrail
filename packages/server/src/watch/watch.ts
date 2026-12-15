@@ -1,4 +1,4 @@
-import { type FSWatcher, readdirSync, readFileSync, statSync, watch } from "node:fs";
+import { type FSWatcher, lstatSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type {
 	WorkspaceFsChangedPayload,
@@ -300,6 +300,30 @@ export function isIgnoredPath(relPath: string): boolean {
 	return name !== undefined && IGNORED_NAMES.has(name);
 }
 
+// Read once per watch. Match literal worktree-relative directories, never globs.
+function watchExclusions(root: string): (path: string) => boolean {
+	const excluded = new Set<string>();
+	const file = join(root, ".thinkrail", "watch-exclude");
+	try {
+		const info = lstatSync(file);
+		if (info.isFile() && info.size <= 65536) {
+			for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+				const path = line.trim().replace(/\/+$/, "");
+				if (
+					!path ||
+					path.startsWith("#") ||
+					path.split("/").some((part) => !part || part === "." || part === ".." || part === ".git")
+				)
+					continue;
+				excluded.add(path);
+			}
+		}
+	} catch {
+		/* optional workspace preference */
+	}
+	return (path) => excluded.has(path);
+}
+
 function isSkippedDir(relPath: string): boolean {
 	const segments = relPath.split("/");
 	if (segments.includes("node_modules")) return true;
@@ -447,12 +471,13 @@ export function ensureWatch(
 			log.warn(`worktree watcher failed for workspace ${workspaceId}`);
 			failWatch(workspaceId, ws.worktreePath, rootIno, error);
 		};
+		const excluded = WATCH_EACH_DIRECTORY ? watchExclusions(ws.worktreePath) : () => false;
 		const watcher = WATCH_EACH_DIRECTORY
 			? watchTree(ws.worktreePath, {
 					onEvent,
 					onMissed,
 					onError,
-					skipDir: isSkippedDir,
+					skipDir: (path) => excluded(path) || isSkippedDir(path),
 					ignoredDirs: (paths) => ignoredWorktreeDirs(ws.worktreePath, paths),
 				})
 			: watchRecursive(ws.worktreePath, onEvent, onError);

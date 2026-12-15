@@ -33,6 +33,10 @@ The \`update\` subcommand re-downloads + installs the latest build for your chan
 THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Both take \`--help\`.
 
 Options:
+  --live         Linux binary only, first argument. Enable trusted local updates.
+  --takeover     Apply compatible server modules to an existing live engine.
+  --live-status  Print engine PID and live revisions.
+  --rollback     Swap the current and previous server revisions.
   --port <n>     Listen port (default ${DEFAULT_PORT}; falls back to a free port if taken).
   --host <h>     Bind host (default ${DEFAULT_HOST}).
   --no-open      Don't open the browser (e.g. headless / remote host).

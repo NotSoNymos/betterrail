@@ -1,4 +1,6 @@
+import { createReadStream } from "node:fs";
 import {
+	type FileEntry,
 	migrateSessionEntries,
 	parseSessionEntries,
 	type SessionEntry,
@@ -71,8 +73,7 @@ function toolCallIdOf(message: RenderableMessage): string | undefined {
 	return undefined;
 }
 
-function project(jsonl: string): Projected | null {
-	const parsed = parseSessionEntries(jsonl);
+function project(parsed: FileEntry[]): Projected | null {
 	const header = parsed[0];
 	if (header?.type !== "session" || typeof header.id !== "string") return null;
 	migrateSessionEntries(parsed);
@@ -96,7 +97,7 @@ function project(jsonl: string): Projected | null {
  * `turnIdByMessageIndex`), or, for an entry the chat does not show, its nearest shown ancestor's.
  */
 export function locateEntry(jsonl: string, entryId: string): EntryLocation | null {
-	const projected = project(jsonl);
+	const projected = project(parseSessionEntries(jsonl));
 	if (!projected) return null;
 	const shown = new Map<string, number>();
 	projected.renderable.forEach(({ sourceId }, index) => {
@@ -126,7 +127,52 @@ export function locateEntry(jsonl: string, entryId: string): EntryLocation | nul
 }
 
 export function extractSession(jsonl: string): ExtractedSession | null {
-	const projected = project(jsonl);
+	return extractParsed(parseSessionEntries(jsonl));
+}
+
+// Only this private search copy is reduced. Keep every ID, parent and message
+// position so Pi can still resolve branches, edits, compactions and retries.
+function reduceForSearch(entry: FileEntry): void {
+	if (entry.type === "custom") {
+		entry.data = undefined;
+		return;
+	}
+	if (entry.type !== "message") return;
+	const message = entry.message;
+	if (message.role === "toolResult") {
+		message.content = [];
+		message.details = null;
+	}
+	if (message.role === "assistant" && Array.isArray(message.content)) {
+		message.content = message.content.filter((block) => block?.type === "text");
+	}
+}
+
+export async function extractSessionFile(path: string): Promise<ExtractedSession | null> {
+	const entries: FileEntry[] = [];
+	let tail = "";
+	function consume(text: string) {
+		for (const entry of parseSessionEntries(text)) {
+			if (entries[0]?.type === "session" && entries[0].version === 3) reduceForSearch(entry);
+			entries.push(entry);
+		}
+	}
+	const input = createReadStream(path, { encoding: "utf8", highWaterMark: 256 * 1024 });
+	for await (const chunk of input) {
+		const end = chunk.lastIndexOf("\n");
+		if (end === -1) {
+			tail += chunk;
+			continue;
+		}
+		consume(tail + chunk.slice(0, end));
+		tail = chunk.slice(end + 1);
+	}
+	if (tail) consume(tail);
+	return extractParsed(entries);
+}
+
+function extractParsed(parsed: FileEntry[]): ExtractedSession | null {
+	const projected = project(parsed);
 	if (!projected) return null;
 	const { header, entries, renderable } = projected;
 	let title: string | undefined;

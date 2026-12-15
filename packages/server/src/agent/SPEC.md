@@ -471,8 +471,8 @@ re-opened transcripts provider-valid.
     instead of blocking host startup, while the later snapshot keeps failing until the file is repaired.
     Receipt writes are serialized and atomic.
     Disk-only state reads reuse a bounded in-memory `diskSessionCache` projection, never an attached
-    `SessionManager` or a final `SessionState`. The existing strict header scan and pi listing still run
-    before each authoritative read. A snapshot keeps the title, first prompt, last branch activity and
+    `SessionManager` or a final `SessionState`. The strict header scan runs before discovery. Lists use cached message counts and activity
+    timestamps for detached sessions and skip parsing live transcripts. Live state follows the leaf back through the last user message, the same boundary as detached state. Mutations retain Pi listing. A snapshot keeps the title, first prompt, last branch activity and
     `sessionState`'s minimal entries from the last user prompt onward (the whole branch when there is no
     user prompt); older entries cannot affect the latest run or an unsuperseded interactive call. Known
     message formats drop text, image bytes, tool arguments and result bodies, and an assistant message keeps
@@ -1280,7 +1280,7 @@ re-opened transcripts provider-valid.
     stages (`approval`, `cloning`) carry `{ url, destination, notice }` for the card, and `notice` also
     adds the default-folder sentence to the question.
     `readFinalAssistantTexts(workspaceId, cwd, sessionIds)` serves the status final messages. For a live
-    entry it reads the entry's messages. Otherwise it lists the workspace's transcripts **once** and opens
+    entry it reads the entry's messages. Otherwise it scans workspace transcript headers (falling back to Pi listing on read errors) and opens
     each match read-only, never through `attachDiskSession`, so a status check neither loads nor announces
     other workspaces' chats, and never re-parses the directory per chat.
     Cascades: `removeSession`/`disposeAllSessions` fire
