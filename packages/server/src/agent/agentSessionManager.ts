@@ -154,7 +154,7 @@ import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
-import { deriveSessionState, diskStateEntries } from "./sessionState";
+import { deriveSessionState, diskStateEntries, liveStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import {
 	assessRespondability,
@@ -444,7 +444,7 @@ function backgroundWorkActive(entry: Entry): boolean {
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
 	return deriveSessionState({
-		entries: entry.session.sessionManager.getBranch(),
+		entries: liveStateEntries(entry.session.sessionManager),
 		isStreaming: entry.session.isStreaming,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: backgroundWorkActive(entry),
@@ -691,7 +691,7 @@ export function nudgeSession(
 function recordSettlement(entry: Entry, terminal: AgentSettlement | null): void {
 	const sessionId = entry.session.sessionId;
 	const observed = deriveSessionState({
-		entries: entry.session.sessionManager.getBranch(),
+		entries: liveStateEntries(entry.session.sessionManager),
 		isStreaming: false,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: false,
@@ -1999,7 +1999,7 @@ async function collectSessionStateSources(
 				...entryFirstPrompt(entry),
 			},
 			lastActivityAt: () => {
-				const last = entry.session.sessionManager.getBranch().at(-1);
+				const last = entry.session.sessionManager.getLeafEntry();
 				return last ? Date.parse(last.timestamp) || 0 : 0;
 			},
 			publish: () => {
@@ -2412,7 +2412,7 @@ export async function readFinalAssistantTexts(
 	}
 	if (onDisk.length === 0) return texts;
 	const wanted = new Set(onDisk);
-	for (const info of await SessionManager.list(cwd)) {
+	for (const info of await listBaselineSessionInfos(cwd)) {
 		if (info.cwd !== cwd || !wanted.has(info.id) || texts.has(info.id)) continue;
 		texts.set(
 			info.id,

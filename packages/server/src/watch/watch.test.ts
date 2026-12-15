@@ -971,3 +971,34 @@ test("a push without an upstream refreshes remote metadata across pack-refs and 
 	await settle(() => git(worktree, "switch", "-q", "-c", "other"));
 	await pushNudges();
 }, 20_000);
+
+test.if(process.platform === "linux")(
+	"workspace exclusions prune only exact directories on initial walk and creation",
+	async () => {
+		const base = join(worktree, ".thinkrail");
+		mkdirSync(join(base, "context", "_work", "nested"), { recursive: true });
+		mkdirSync(join(base, "context", "todos"));
+		mkdirSync(join(worktree, "artifacts-old"));
+		writeFileSync(
+			join(base, "watch-exclude"),
+			"# test\r\n.thinkrail/context/_work/\r\nartifacts\n",
+		);
+		const asked: string[] = [];
+		setIgnoredPathsResolver(async (_root, paths) => {
+			asked.push(...paths);
+			return new Set();
+		});
+		await ensureWatch("ws1");
+		expect(asked).toContain(".thinkrail/context/todos");
+		expect(asked).toContain("artifacts-old");
+		expect(asked.some((path) => path.startsWith(".thinkrail/context/_work"))).toBe(false);
+		mkdirSync(join(worktree, "artifacts", "generated"), { recursive: true });
+		mkdirSync(join(worktree, "Mods"));
+		await waitFor(() => asked.includes("Mods"));
+		expect(asked).not.toContain("artifacts");
+		writeFileSync(join(base, "context", "todos", "keep.json"), "{}");
+		await waitFor(() =>
+			payloads.some((p) => p.paths.includes(".thinkrail/context/todos/keep.json")),
+		);
+	},
+);

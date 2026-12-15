@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	type AgentMessage,
 	type AgentSettlement,
@@ -49,6 +49,21 @@ function customMessage(entry: Extract<SessionEntry, { type: "custom_message" }>)
 		...(entry.details !== undefined ? { details: entry.details } : {}),
 		timestamp: Date.parse(entry.timestamp),
 	};
+}
+
+// Both completion and pending tool calls stop at the latest user prompt.
+// Follow only that suffix, retaining handoffs and the full path when there is no prompt.
+export function liveStateEntries(
+	manager: Pick<SessionManager, "getLeafEntry" | "getEntry">,
+): SessionEntry[] {
+	const entries: SessionEntry[] = [];
+	let entry = manager.getLeafEntry();
+	while (entry) {
+		entries.push(entry);
+		if ((entry.type === "message" && entry.message.role === "user") || !entry.parentId) break;
+		entry = manager.getEntry(entry.parentId);
+	}
+	return entries.reverse();
 }
 
 export function sessionStateMessages(entries: readonly SessionEntry[]): AgentMessage[] {

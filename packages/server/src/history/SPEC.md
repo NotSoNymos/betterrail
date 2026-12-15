@@ -61,7 +61,7 @@ to preserve).
   or non-directory symlinks degrade to the same unreadable-directory empty result as Pi. Freshness = `(mtime, size)`
   revalidation throttled to ~2 s (pi appends live messages to the file, so the file IS the live feed — no
   agent-module hook; size is compared alongside mtime so an append landing in the same coarse mtime tick
-  still reloads); only a **new or changed** file is read (once, `readFile`) and re-parsed — an unchanged
+  still reloads); only a **new or changed** file is read (one 256 KiB chunk stream per file, preserving incomplete lines across chunks and reducing v3 tool output and custom payloads in the temporary search copy) and re-parsed — an unchanged
   corpus costs one `readdir` walk + one `stat` per file, no reads, no parses. A warm revalidation runs in
   the **background** — a bulk change (first refresh after restart, a git checkout) can still mean many
   parses, so a search never blocks on it; results are at most one cycle stale, and the background
