@@ -166,7 +166,7 @@ describe("the mounted detail", () => {
 	const initial = useAppStore.getState();
 	const workspace = { id: "w-mcp", projectId: "p-mcp", name: "mcp" } as Workspace;
 
-	const outputReads: unknown[] = [];
+	const requests: { method: string; params: unknown }[] = [];
 	let actualTransport: Record<string, unknown> = {};
 
 	beforeAll(async () => {
@@ -179,7 +179,7 @@ describe("the mounted detail", () => {
 			hostUrl: (path: string) => `http://host.test${path}`,
 			getTransport: () => ({
 				request: (method: string, params: unknown) => {
-					outputReads.push({ method, params });
+					requests.push({ method, params });
 					return new Promise(() => {});
 				},
 			}),
@@ -321,8 +321,11 @@ describe("the mounted detail", () => {
 		).toBe(`http://host.test${ref}`);
 		const fullOutput = call?.querySelector('[data-testid="mcp-full-output"]');
 		expect(fullOutput?.textContent).toBe("Full output");
+		// Other store subscribers can load the workspace and transcripts before the click.
+		expect(requests.some(({ method }) => method === "mcp.readOutput")).toBe(false);
+		const beforeClick = requests.length;
 		await click(fullOutput);
-		expect(outputReads).toEqual([
+		expect(requests.slice(beforeClick)).toEqual([
 			{
 				method: "mcp.readOutput",
 				params: { workspaceId: workspace.id, sessionId: "s-media", toolCallId: "shot" },
