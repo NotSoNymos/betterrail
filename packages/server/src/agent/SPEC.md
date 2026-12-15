@@ -2241,3 +2241,19 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
 
 The R4 pi-ai patch avoids allocating two full Codex WebSocket input strings on every continuation.
 The upstream check and removal gate are recorded in `pi-compatibility.md`.
+
+## BetterRail Codex admission
+
+The agent module installs one admission controller per engine JS realm. The versioned
+`Symbol.for("betterrail.codex.admission.v1")` hook lets the patched Pi AI Codex Responses
+transport use it without importing server code into Pi. It receives the UTF-8 size of the
+full pre-compression body, including for WebSocket continuations. No payloads enter metrics.
+At most two requests above 32 MiB run concurrently. Eight others can wait in FIFO order
+for up to two minutes each. Smaller requests bypass the queue unless ACP itself reports
+a decoded-body refusal. The lease spans the response stream, including Pi transport fallback.
+
+An explicit HTTP 503 or first WebSocket error with status 503 and nested
+`request_body_busy` at stage `decode` permits up to four transport retries. Yield the slot
+during abortable exponential backoff, honor HTTP Retry-After within the delay limit, then
+rejoin the queue. Never use this path after response events, rerun a turn or replay a tool.
+Pi's ordinary transport and provider retry rules otherwise stay intact.

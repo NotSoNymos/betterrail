@@ -1,5 +1,21 @@
 # ThinkRail
 
+## BetterRail R5
+
+After active turns finish, stop the previous engine and start `betterrail --live .` once.
+An R4 takeover would keep the old Pi transport. Compatible later server updates can use
+`--takeover` as before.
+
+- Each engine runs up to two Codex Responses requests over 32 MiB at once, measured before
+  compression or WebSocket deltas. Eight more can wait in order for up to 120 seconds.
+  This applies even without the optional billion-context proxy.
+- When the proxy explicitly refuses decoding before generation, BetterRail retries the
+  request up to four times with backoff. Stop cancels both waiting and backoff.
+  Independent processes do not share slots.
+- Inspect current queue depth, active requests, waits and retry counters with
+  `curl -fsS http://localhost:24242/health/performance | jq .codexAdmission`.
+  Use the port of your running server.
+
 ## BetterRail R4
 
 For an existing R3 installation, stop the engine after active turns finish and start the new

@@ -1037,6 +1037,11 @@ test("local performance readings preserve the health contract", async () => {
 		lagMs: expect.any(Number),
 		rssBytes: expect.any(Number),
 		heapUsedBytes: expect.any(Number),
+		codexAdmission: {
+			activeLarge: expect.any(Number),
+			waitingLarge: expect.any(Number),
+			retries: expect.any(Number),
+		},
 	});
 	expect((await fetch(`${origin}/health/performance`, { method: "POST" })).status).toBe(404);
 });

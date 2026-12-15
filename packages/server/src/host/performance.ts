@@ -1,3 +1,5 @@
+import { codexAdmissionSnapshot } from "../agent";
+
 const intervalMs = 1000;
 
 export function monitorPerformance() {
@@ -30,6 +32,7 @@ export function monitorPerformance() {
 				maxRssBytes: Math.max(maxRssBytes, rss),
 				heapUsedBytes: heapUsed,
 				externalBytes: external,
+				codexAdmission: codexAdmissionSnapshot(),
 			};
 		},
 		stop() {
