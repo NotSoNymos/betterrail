@@ -53,7 +53,6 @@ import {
 	listCustomEndpoints,
 	listModelContextSettings,
 	listProjectAliasSkillNames,
-	listSessionStates,
 	listSessions,
 	listSkillCatalog,
 	listSkillCommands,
@@ -140,7 +139,7 @@ import {
 	revealItemInFileManager,
 } from "../editors";
 import { hostEnvironmentStatus, updateHostEnvironment } from "../environment";
-import { createExtensionQueries, listExtensionCatalog } from "../extensions";
+import { listExtensionCatalog } from "../extensions";
 import {
 	completeSurvey,
 	confirmInAppSurvey,
@@ -318,7 +317,6 @@ import {
 	seesChats,
 } from "./chats";
 import { continuationStatus, startContinuation } from "./continuations";
-import { extensionHostServices } from "./extensionHost";
 import {
 	extensionsBrowse,
 	extensionsCheckUpdates,
@@ -326,6 +324,7 @@ import {
 	extensionsUpdate,
 } from "./extensions";
 import { nudgeBaseRefWorkspaces } from "./fsNudge";
+import { creationClients, extensionQueries, sharedSessionStateList } from "./handlerResources";
 import { buildHistoryScope } from "./historyScope";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { dropLogin, recordLoginStart } from "./loginAnalytics";
@@ -383,7 +382,7 @@ import { startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
-import { trailingSingleFlight } from "./sessionStateList";
+
 import {
 	checkSettledRemoval,
 	findWorkspaceReviewOutcome,
@@ -403,11 +402,6 @@ import {
 } from "./todoReview";
 
 const log = logger("host");
-
-const extensionQueries = createExtensionQueries({
-	isDisabled: (name) => getConfig().disabledExtensions.includes(name),
-	services: extensionHostServices,
-});
 
 /** After a `disabledExtensions` change: stops and drops the query tables of the extensions now off. */
 export function releaseDisabledExtensionQueries(): void {
@@ -523,8 +517,6 @@ async function sendUserMessage(
 	}
 	return { ok: true };
 }
-
-const creationClients = new Map<string, string>();
 
 export const workspaceCreationHandoff: CreationHandoff = async (workspace, kickoff, origin) => {
 	const clientKey = creationClients.get(workspace.id) ?? "";
@@ -718,10 +710,6 @@ async function sendToFileChat(
 	fireReviewPrompt(workspaceId, comments, created.sessionId, pkg, capture);
 	return { ...created, reused: false };
 }
-
-const sharedSessionStateList = trailingSingleFlight(() =>
-	listSessionStates(listAllWorkspaceRecords().map(sessionStateWorkspace)),
-);
 
 function sessionStateWorkspace(workspace: Workspace) {
 	return { id: workspace.id, projectId: workspace.projectId, cwd: workspace.worktreePath };

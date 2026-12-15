@@ -73,6 +73,7 @@ import {
 } from "../extensions";
 import { displayTranscriptMessages } from "../history";
 import { findImageBlock, type ImageBlock, type ImageSource, projectImages } from "../images";
+import { live as liveServer } from "../live";
 import { logger } from "../log";
 import {
 	dataDir,
@@ -443,8 +444,10 @@ function backgroundWorkActive(entry: Entry): boolean {
 
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
-	return deriveSessionState({
-		entries: liveStateEntries(entry.session.sessionManager),
+	return (liveServer.current?.state.deriveSessionState ?? deriveSessionState)({
+		entries: (liveServer.current?.state.liveStateEntries ?? liveStateEntries)(
+			entry.session.sessionManager,
+		),
 		isStreaming: entry.session.isStreaming,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: backgroundWorkActive(entry),
@@ -569,7 +572,7 @@ function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 			entries,
 			Number.isFinite(created) ? created : file ? statSync(file).mtimeMs : 0,
 		),
-		entries: diskStateEntries(branch),
+		entries: (liveServer.current?.state.diskStateEntries ?? diskStateEntries)(branch),
 		title: displayedSessionTitle(manager.getSessionName()),
 		...firstPromptOf(entries),
 		lastActivityAt: last ? Date.parse(last.timestamp) || 0 : 0,
@@ -585,7 +588,7 @@ function stateFromDisk(
 	snapshot: DiskSessionSnapshot,
 	legacy = false,
 ): SessionState {
-	return deriveSessionState({
+	return (liveServer.current?.state.deriveSessionState ?? deriveSessionState)({
 		entries: snapshot.entries,
 		isStreaming: false,
 		pendingMessageCount: 0,
@@ -690,8 +693,10 @@ export function nudgeSession(
 
 function recordSettlement(entry: Entry, terminal: AgentSettlement | null): void {
 	const sessionId = entry.session.sessionId;
-	const observed = deriveSessionState({
-		entries: liveStateEntries(entry.session.sessionManager),
+	const observed = (liveServer.current?.state.deriveSessionState ?? deriveSessionState)({
+		entries: (liveServer.current?.state.liveStateEntries ?? liveStateEntries)(
+			entry.session.sessionManager,
+		),
 		isStreaming: false,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: false,

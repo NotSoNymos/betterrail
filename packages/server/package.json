@@ -5,6 +5,11 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./live": "./src/live.ts",
+		"./live-bindings": {
+			"types": "./src/liveBindings.generated.d.ts",
+			"default": "./src/liveBindings.generated.ts"
+		},
 		"./agent": "./src/agent/index.ts",
 		"./build-support": "./src/buildSupport.ts",
 		"./history-test-fixtures": "./src/history/testFixtures.ts"

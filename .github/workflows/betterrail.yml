@@ -2,7 +2,7 @@ name: BetterRail Linux x64
 on:
   workflow_dispatch:
   push:
-    branches: [perf/pi-1.10-session-list]
+    branches: [perf/pi-1.10-session-list, feat/live-server]
 permissions:
   contents: read
 env:
@@ -26,7 +26,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
         working-directory: packages/server
-      - run: bun test src/history src/watch src/agent/agentSessionManager.test.ts src/agent/diskSessionCache.test.ts src/agent/sessionState.test.ts
+      - run: bun test src/live.test.ts src/host/handlers.test.ts src/host/sessionStateList.test.ts src/history src/watch src/agent/agentSessionManager.test.ts src/agent/diskSessionCache.test.ts src/agent/sessionState.test.ts
         working-directory: packages/server
       - run: bun run build:binary
       - name: Package Linux binary
@@ -42,3 +42,8 @@ jobs:
             betterrail-linux-x64.tar.gz
             SHA256SUMS
           if-no-files-found: error
+      - name: Exercise takeover on five local streaming sessions
+        run: |
+          sed -i '/"workspace.list": async/,/"workspace.openReview":/s/return rows;/return rows.map(x=>({...x,revisionProbe:"second-build"}));/' packages/server/src/host/handlers.ts
+          bun apps/cli/scripts/build-binary.ts
+          timeout 90 bun apps/cli/verify-live.mjs ./betterrail apps/cli/dist/thinkrail

@@ -8,6 +8,8 @@ import {
 	bundledSkillsVersion,
 	embeddedSkillFiles,
 } from "./bundled-extensions.generated";
+import { listenLive, sendLive } from "./liveControl";
+import { revision } from "./liveRevision.generated";
 import { stagingRoot } from "./paths";
 import { embeddedRuntimeAssets, runtimeAssetsVersion } from "./runtime-assets.generated";
 import { embeddedWebAssets, webAssetsVersion } from "./web-assets.generated";
@@ -31,6 +33,21 @@ async function stage(
 	return dir;
 }
 
+const operation = Bun.argv[2] ?? "";
+if (["--takeover", "--rollback", "--live-status"].includes(operation)) {
+	if (Bun.argv.length !== 3) throw new Error("Live control takes no additional arguments");
+	try {
+		console.log(JSON.stringify(await sendLive(operation, revision)));
+	} catch (err) {
+		console.error("Live control failed:", String(err));
+		process.exit(1);
+	}
+	process.exit(0);
+}
+const liveMode = operation === "--live";
+if (liveMode && parseSubcommand(Bun.argv.slice(3)))
+	throw new Error("--live requires a normal server start");
+const activate = liveMode ? listenLive() : undefined;
 if (parseSubcommand(Bun.argv.slice(2)) === undefined) {
 	const staticDir = await stage("web", webAssetsVersion, embeddedWebAssets);
 	const skillsDir = await stage("skills", bundledSkillsVersion, embeddedSkillFiles);
@@ -48,3 +65,10 @@ if (parseSubcommand(Bun.argv.slice(2)) === undefined) {
 }
 const { launch } = await import("./bootstrap");
 await launch("binary");
+
+if (activate) {
+	const { controller } = await import("@thinkrail/server/live");
+	const { bindings } = await import("@thinkrail/server/live-bindings");
+	activate(controller(revision, bindings));
+	console.log("BetterRail live ready");
+}

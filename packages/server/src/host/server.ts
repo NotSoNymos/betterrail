@@ -142,6 +142,7 @@ import {
 import { watchUserFonts } from "../fonts";
 import { ignoredPaths } from "../git";
 import { forgetImageSession, resetImages, serveImage, setImageSource } from "../images";
+import { live as liveServer } from "../live";
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
 import { dataDir, loadWorkspaces } from "../persistence";
@@ -431,7 +432,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const reapTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	const requestReplays = new RequestReplayCache<string>();
 	const abandonmentReports = new AbandonmentReporter(log, (method) =>
-		reportError(new RequestAbandonedError(), requestErrorReport(method)),
+		reportError(
+			new RequestAbandonedError(),
+			(liveServer.current?.handlers.requestErrorReport ?? requestErrorReport)(method),
+		),
 	);
 	const terminalBackpressured = new Set<string>();
 	let hostUpdateNotice: HostUpdateNotice | undefined;
@@ -656,7 +660,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				}
 				const requestId = req.id;
 				const method = req.method;
-				const methodDiagnostic = requestMethodDiagnostic(method);
+				const methodDiagnostic = (
+					liveServer.current?.handlers.requestMethodDiagnostic ?? requestMethodDiagnostic
+				)(method);
 				const params = "params" in req ? req.params : undefined;
 				const sessionId = "sessionId" in req ? req.sessionId : undefined;
 				const fingerprint = createHash("sha256")
@@ -670,15 +676,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 						fingerprint,
 						async () => {
 							try {
-								const result = await handleRequest(method, params, {
-									clientKey: ws.data.clientKey,
-									protocolVersion: ws.data.protocolVersion,
-									...(hostUpdate ? { runHostUpdate: requestHostUpdate } : {}),
-								});
+								const result = await (liveServer.current?.handlers.handleRequest ?? handleRequest)(
+									method,
+									params,
+									{
+										clientKey: ws.data.clientKey,
+										protocolVersion: ws.data.protocolVersion,
+										...(hostUpdate ? { runHostUpdate: requestHostUpdate } : {}),
+									},
+								);
 								return JSON.stringify({ id: requestId, ok: true, result });
 							} catch (err) {
 								log.debug(`ws ${methodDiagnostic} failed`);
-								reportError(err, requestErrorReport(method));
+								reportError(
+									err,
+									(liveServer.current?.handlers.requestErrorReport ?? requestErrorReport)(method),
+								);
 								return failureReply(requestId, err);
 							}
 						},
@@ -688,7 +701,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				} catch (err) {
 					if (err instanceof RequestReplayOverflowError && err.load) {
 						log.warn(`replay namespace full; held requests: ${formatReplayLoad(err.load)}`);
-						reportError(err, requestErrorReport(heaviestReplayMethod(err.load) ?? method));
+						reportError(
+							err,
+							(liveServer.current?.handlers.requestErrorReport ?? requestErrorReport)(
+								heaviestReplayMethod(err.load) ?? method,
+							),
+						);
 					}
 					sendOrQuarantine(
 						ws,
@@ -980,7 +998,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (creationOwnsPath(path))
 			throw new Error("This folder belongs to a workspace ThinkRail is still creating");
 	});
-	setWorkspaceCreationHandoff(workspaceCreationHandoff);
+	setWorkspaceCreationHandoff((...args) =>
+		(liveServer.current?.handlers.workspaceCreationHandoff ?? workspaceCreationHandoff)(...args),
+	);
 	setWorktreeDirectoryResolver(() => getConfig().worktreeDirectory);
 	void replayPendingHandoffs().catch((err) => log.warn("replaying workspace handoffs failed", err));
 	setWorkspaceCreationPublisher((event) => {
@@ -1060,7 +1080,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setWatchPublisher(publishFsChanged);
 	setSkillPathClassifier(isProjectSkillPath);
 	setIgnoredPathsResolver((worktreePath, paths) =>
-		ignoredPaths(
+		(liveServer.current?.ignored.ignoredPaths ?? ignoredPaths)(
 			worktreePath,
 			paths.filter((path) => !mayHoldProjectSkills(path) && !onScratchDirPath(path)),
 		),
@@ -1120,7 +1140,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
 		if (appliedUpdate.agentReviewEnabled !== undefined) refreshAgentReviewTool();
 		if (appliedUpdate.disabledPackages !== undefined) bumpPackageSwitchGeneration();
-		if (appliedUpdate.disabledExtensions !== undefined) releaseDisabledExtensionQueries();
+		if (appliedUpdate.disabledExtensions !== undefined)
+			(
+				liveServer.current?.handlers.releaseDisabledExtensionQueries ??
+				releaseDisabledExtensionQueries
+			)();
 		if (
 			appliedUpdate.disabledExtensions !== undefined ||
 			appliedUpdate.extensionSettings !== undefined ||

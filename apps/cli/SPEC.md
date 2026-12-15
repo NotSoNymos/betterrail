@@ -375,3 +375,16 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 
 A headless `serve` mode (always-on host for remote/automations). The shipped desktop sibling swaps
 "open a browser" for "open a native webview" over the same `bootHost()` lifecycle.
+
+## BetterRail live server
+
+Opt in at startup with `betterrail --live [normal options]` on Linux. From the same account
+run a trusted new binary with `--takeover`, `--live-status` or `--rollback` alone. These commands
+never boot a second host. One live engine per home directory. A private per-run control directory under
+~/.betterrail-live (0700) accepts trusted local code with the privileges of this account.
+Never run untrusted binaries. Changes persist in memory until rollback or process exit.
+Only packages/server/src/{host/handlers,agent/sessionState,history/extract,git/ignored}.ts
+are replaceable. New imports, incompatible engine changes or a different Bun version require
+restart. The web UI, Pi, extensions and running tools remain at their startup versions.
+The controller retains one previous revision. It does not undo side effects of requests.
+After an unclean exit, check that the old engine is dead before removing a stale ~/.betterrail-live/owner file.

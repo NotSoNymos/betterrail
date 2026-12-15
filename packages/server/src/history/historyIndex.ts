@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { HistorySearchResult, MessageHit, PromptHit } from "@thinkrail/contracts";
 import { MAX_HISTORY_LIMIT, MAX_HISTORY_QUERY_LENGTH } from "@thinkrail/contracts";
+import { live as liveServer } from "../live";
 import { extractSessionFile, type HistoryEntry } from "./extract";
 
 interface SessionRecord {
@@ -85,7 +86,9 @@ export class HistoryIndex {
 
 	private async loadRecord(path: string, mtimeMs: number, size: number): Promise<void> {
 		try {
-			const session = await extractSessionFile(path);
+			const session = await (liveServer.current?.history.extractSessionFile ?? extractSessionFile)(
+				path,
+			);
 			if (!session) {
 				this.records.delete(path);
 				return;

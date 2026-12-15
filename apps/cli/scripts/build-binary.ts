@@ -16,6 +16,7 @@ import { channel, version } from "@thinkrail/shared/version";
 import { windowsFileIdentity, windowsIconPath } from "@thinkrail/shared/windowsIdentity";
 import { BINARY_SOURCE_MAP_BASE } from "../src/binarySourceMap";
 import { binaryArtifactName, targetsWindows } from "./artifactName";
+import { generateLive } from "./liveBuild";
 
 const cliDir = resolve(import.meta.dir, "..");
 const repoRoot = resolve(cliDir, "..", "..");
@@ -128,6 +129,7 @@ rmSync(outFile, { force: true });
 generateWebManifest();
 generateBundledExtensions();
 generateRuntimeManifest();
+const cleanLive = await generateLive(repoRoot);
 try {
 	const proc = Bun.spawnSync(
 		[
@@ -149,6 +151,7 @@ try {
 	if (!proc.success) process.exit(proc.exitCode ?? 1);
 	rmSync(`${outFile}.map`, { force: true });
 } finally {
+	cleanLive();
 	rmSync(webGeneratedPath, { force: true });
 	rmSync(extGeneratedPath, { force: true });
 	rmSync(runtimeGeneratedPath, { force: true });

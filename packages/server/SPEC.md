@@ -245,3 +245,13 @@ and calls `refreshExtensionTools()` after an applied update that contains `disab
 ## Later
 
 Persistence behind a data layer, `owner` threading.
+
+## BetterRail live server (compiled Linux CLI only)
+
+The resident engine owns Pi, sessions, tools, storage, sockets, queues, request replay and all
+mutable registries. The CLI may install a compatible revision of the stateless request handlers,
+session-state derivation, history extraction and Git ignore resolver through the internal live
+registry. The binary build generates a closed import map pointing to the existing engine objects.
+Handlers share extension queries, creation ownership and single-flight state across revisions.
+A synchronous registry swap affects the next invocation. Already started functions finish on their
+original code. No code transfer occurs on the browser wire. See apps/cli/SPEC.md for limits.
