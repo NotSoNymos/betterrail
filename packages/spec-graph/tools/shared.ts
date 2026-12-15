@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,14 @@ import {
 	truncateHead,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { indexSections, type SectionIndex, SpecIndex, type SpecType } from "../core/index.ts";
+import {
+	indexSections,
+	resolveSpecPath,
+	type SectionIndex,
+	type SpecFileRecord,
+	SpecIndex,
+	type SpecType,
+} from "../core/index.ts";
 
 const indexes = new Map<string, SpecIndex>();
 
@@ -25,8 +33,11 @@ export function getIndex(root: string): SpecIndex {
 	return index;
 }
 
-export function getSectionIndex(root: string): SectionIndex {
-	const next = indexSections(getIndex(root).contentEntries(), sectionIndexes.get(root));
+export async function getSectionIndex(root: string): Promise<SectionIndex> {
+	const next = indexSections(
+		(await getIndex(root).readAsync()).contentEntries(),
+		sectionIndexes.get(root),
+	);
 	sectionIndexes.delete(root);
 	sectionIndexes.set(root, next);
 	for (const oldest of sectionIndexes.keys()) {
@@ -98,4 +109,30 @@ export function stringEnum<const T extends readonly string[]>(
 	options: { description: string },
 ) {
 	return Type.Unsafe<T[number]>({ type: "string", enum: [...values], ...options });
+}
+
+const writes = new Map<string, Promise<void>>();
+export async function withMutation<T>(
+	root: string,
+	mutate: (index: Awaited<ReturnType<SpecIndex["readAsync"]>>) => T,
+): Promise<T> {
+	const previous = writes.get(root);
+	const { promise, resolve } = Promise.withResolvers<void>();
+	writes.set(root, promise);
+	try {
+		await previous;
+		return await mutate(await getIndex(root).readAsync());
+	} finally {
+		resolve();
+		if (writes.get(root) === promise) writes.delete(root);
+	}
+}
+
+export function stillCurrent(root: string, record: SpecFileRecord): boolean {
+	const resolved = resolveSpecPath(root, record.rel);
+	return (
+		!("error" in resolved) &&
+		resolved.abs === record.abs &&
+		readFileSync(resolved.abs, "utf8") === record.content
+	);
 }

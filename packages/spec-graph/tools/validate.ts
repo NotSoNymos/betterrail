@@ -15,7 +15,7 @@ export function registerSpecValidate(pi: ExtensionAPI): void {
 			"spec_validate — check the spec-graph for dangling links, duplicate ids, and parent cycles.",
 		parameters,
 		async execute(_callId, _params, _signal, _onUpdate, ctx) {
-			const report = validateGraph(getIndex(ctx.cwd).graph());
+			const report = validateGraph((await getIndex(ctx.cwd).readAsync()).graph());
 			if (isValid(report)) return textResult("Spec-graph is valid: no issues found.", report);
 
 			const sections: string[] = [];

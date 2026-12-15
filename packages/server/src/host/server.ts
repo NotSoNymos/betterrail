@@ -237,6 +237,7 @@ import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { trackLoginOutcome } from "./loginAnalytics";
+import { monitorPerformance } from "./performance";
 import {
 	additionalCapture,
 	applyAdditionalAnalyticsSettings,
@@ -497,6 +498,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
+			if (url.pathname === "/health/performance") {
+				const address = srv.requestIP(req)?.address;
+				if (
+					req.method !== "GET" ||
+					(address !== "::1" && address !== "127.0.0.1" && address !== "::ffff:127.0.0.1")
+				)
+					return new Response(null, { status: 404 });
+				return Response.json(monitor.snapshot(), { headers: { "Cache-Control": "no-store" } });
+			}
 			if (url.pathname === "/health") {
 				return new Response("ok");
 			}
@@ -743,6 +753,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 	});
 
+	const monitor = monitorPerformance();
 	const backpressureReconciler = setInterval(() => {
 		for (const socket of sockets.values()) {
 			if (settleSlowConsumer(socket) === "healthy") socket.data.held?.drain();
@@ -1038,7 +1049,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		reanchorWorkspace(payload.workspaceId);
 		noteArtifactPathsChanged(payload.workspaceId, payload.paths, payload.truncated);
 		const changedRoot = loadWorkspaces().find((w) => w.id === payload.workspaceId)?.worktreePath;
-		if (changedRoot) hostSearch().invalidateRoot(changedRoot);
+		if (changedRoot) hostSearch().invalidateRoot(changedRoot, payload);
 		if (
 			payload.truncated ||
 			payload.paths.some((path) => path === ".pi" || path.startsWith(".pi/"))
@@ -1348,6 +1359,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		for (const timer of reapTimers.values()) clearTimeout(timer);
 		reapTimers.clear();
 		sockets.clear();
+		monitor.stop();
 		clearInterval(backpressureReconciler);
 		terminalBackpressured.clear();
 		requestReplays.clear();

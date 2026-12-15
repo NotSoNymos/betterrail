@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { FIELDS, type FrontmatterEdit, updateFrontmatterText } from "../core/index.ts";
-import { errorResult, getIndex, textResult } from "./shared.ts";
+import { errorResult, stillCurrent, textResult, withMutation } from "./shared.ts";
 
 const listGroup = Type.Object({
 	[FIELDS.dependsOn]: Type.Optional(Type.Array(Type.String())),
@@ -37,27 +37,30 @@ export function registerSpecUpdate(pi: ExtensionAPI): void {
 			"spec_update — edit a spec's frontmatter only (scalar fields + list entries); never its prose.",
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
-			const index = getIndex(ctx.cwd);
-			const record = index.recordForId(params.id);
-			if (!record) return errorResult(`No spec with id "${params.id}".`);
+			return withMutation(ctx.cwd, (index) => {
+				const record = index.recordForId(params.id);
+				if (!record) return errorResult(`No spec with id "${params.id}".`);
 
-			const { abs, rel: path, content: cachedText } = record;
-			const edit: FrontmatterEdit = {
-				set: params.set,
-				remove: params.remove,
-				addList: params.addList,
-				removeList: params.removeList,
-			};
-			const result = updateFrontmatterText(cachedText, edit);
-			if ("error" in result) return errorResult(result.error);
-			try {
-				writeFileSync(abs, result.content, "utf8");
-			} catch (err) {
-				return errorResult(`Failed to write ${path}: ${(err as Error).message}`);
-			}
-			return textResult(`Updated frontmatter of ${path} (id: ${params.id}).`, {
-				id: params.id,
-				path,
+				const { abs, rel: path, content: cachedText } = record;
+				const edit: FrontmatterEdit = {
+					set: params.set,
+					remove: params.remove,
+					addList: params.addList,
+					removeList: params.removeList,
+				};
+				const result = updateFrontmatterText(cachedText, edit);
+				if ("error" in result) return errorResult(result.error);
+				try {
+					if (!stillCurrent(ctx.cwd, record))
+						return errorResult("Spec changed during scan. Retry the update.");
+					writeFileSync(abs, result.content, "utf8");
+				} catch (err) {
+					return errorResult(`Failed to write ${path}: ${(err as Error).message}`);
+				}
+				return textResult(`Updated frontmatter of ${path} (id: ${params.id}).`, {
+					id: params.id,
+					path,
+				});
 			});
 		},
 	});

@@ -70,3 +70,6 @@ file; the other five are read-only.
   `path:line  Spec › Section — snippet` line per hit, best first, with `(n/m words)` on a partial
   match, and no section bodies — the agent reads at the line. `limit` defaults to 8 and is clamped at
   25; `type`/`tag`/`parent` narrow like `spec_grep`.
+
+Tools use asynchronous index reads. Mutations serialize per root, recheck the destination after
+scanning and reject a changed file before writing or deleting it.

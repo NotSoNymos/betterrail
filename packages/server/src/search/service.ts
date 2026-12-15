@@ -9,6 +9,7 @@ import type {
 	TextSearchBatch,
 	TextSearchEnd,
 	Workspace,
+	WorkspaceFsChangedPayload,
 	WsParams,
 	WsResult,
 } from "@thinkrail/contracts";
@@ -52,7 +53,7 @@ export interface SearchReaders {
 	readonly specs: (root: string) => SpecSnapshot;
 	readonly sections: (root: string) => SpecSections;
 	readonly plans: (root: string) => StoredPlanFile[];
-	readonly invalidateSpecs: (root: string) => void;
+	readonly invalidateSpecs: (root: string, changes?: WorkspaceFsChangedPayload) => void;
 	readonly ensureDefault: (projectId: string) => Promise<unknown>;
 	readonly watchRoot: (workspaceId: string) => void;
 	readonly files?: FileListCache;
@@ -78,7 +79,7 @@ export interface SearchService {
 		emit: (batch: TextSearchBatch) => void,
 	): WsResult<"search.text">;
 	cancelText(clientKey: string): void;
-	invalidateRoot(root: string): void;
+	invalidateRoot(root: string, changes?: WorkspaceFsChangedPayload): void;
 	forgetClient(clientKey: string): void;
 }
 
@@ -388,9 +389,9 @@ export function createSearchService(readers: SearchReaders): SearchService {
 			textRuns.delete(clientKey);
 		},
 
-		invalidateRoot(root) {
+		invalidateRoot(root, changes) {
 			files.invalidate(root);
-			readers.invalidateSpecs(root);
+			readers.invalidateSpecs(root, changes);
 		},
 
 		forgetClient(clientKey) {

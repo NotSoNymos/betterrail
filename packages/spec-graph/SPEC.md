@@ -112,3 +112,7 @@ revalidate-on-read `SpecIndex` the agent tools use.
 
 UI in this package (thinkrail's Specs viewer consumes `core/` from the outside), semantic/embedding
 search, a related-code frontmatter field, orphan-directory detection, and moving/renaming specs.
+
+BetterRail uses asynchronous snapshots for the viewer, welcome screen, search and agent tools.
+The viewer and search share a bounded per-root cache. Agent tools revalidate on demand and can
+still access paths excluded from background scans.

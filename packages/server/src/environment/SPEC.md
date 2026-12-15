@@ -63,3 +63,9 @@ ThinkRail terminal uses the same config folder.
   gains a scoped agent dir.
 - **Consequence the user accepted:** pi keeps transcripts under `<agentDir>/sessions`, so switching the
   folder hides chats made under another one until switched back, as in pi's CLI.
+
+## BetterRail R4
+
+At host startup, default `BILI_PI_INLINE` to `0` after applying the saved environment. An explicit
+launch or Settings value wins, including `1` for in-process compression. The installed billion-context
+extension owns proxy discovery and startup. BetterRail never starts a second Pi runtime.

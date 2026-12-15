@@ -8,4 +8,5 @@ export {
 	setWatchStartedPublisher,
 	stopAllWatches,
 	stopWatch,
+	watchExclusions,
 } from "./watch";

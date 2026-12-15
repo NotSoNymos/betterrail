@@ -1,5 +1,21 @@
 # ThinkRail
 
+## BetterRail R4
+
+For an existing R3 installation, stop the engine after active turns finish and start the new
+binary with `betterrail --live .` once. The engine changed, so an R3 takeover cannot install R4.
+After the restart, compatible updates support `--takeover` as before.
+
+- With the optional billion-context extension, R4 defaults to a separate local proxy. Install
+  Node.js 24 on PATH for that mode. To choose in-process compression set `BILI_PI_INLINE` to `1`
+  in Settings → Environment and restart. Explicit launch variables take priority.
+- Background spec indexing skips literal directory paths listed in `.thinkrail/watch-exclude`.
+  Put one project-relative path on each line, for example `artifacts/ferrite`. Restart to
+  apply watcher changes too. Explicit agent spec tools still see the full spec tree.
+- Inspect event-loop delays and memory locally with
+  `curl -s http://localhost:24242/health/performance` using your server port. Peak values
+  cover this process lifetime. Counters sample once per second and exclude the proxy.
+
 [简体中文入门指南](README.zh-CN.md)
 
 [![JetBrains incubator project](https://jb.gg/badges/incubator-plastic.svg)](https://confluence.jetbrains.com/display/ALL/JetBrains+on+GitHub)

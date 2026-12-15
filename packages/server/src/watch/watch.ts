@@ -301,7 +301,7 @@ export function isIgnoredPath(relPath: string): boolean {
 }
 
 // Read once per watch. Match literal worktree-relative directories, never globs.
-function watchExclusions(root: string): (path: string) => boolean {
+export function watchExclusions(root: string): (path: string) => boolean {
 	const excluded = new Set<string>();
 	const file = join(root, ".thinkrail", "watch-exclude");
 	try {

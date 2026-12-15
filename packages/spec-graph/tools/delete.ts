@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { errorResult, getIndex, textResult } from "./shared.ts";
+import { errorResult, stillCurrent, textResult, withMutation } from "./shared.ts";
 
 const parameters = Type.Object({
 	id: Type.String({ description: "Id of the spec to delete." }),
@@ -16,15 +16,19 @@ export function registerSpecDelete(pi: ExtensionAPI): void {
 		promptSnippet: "spec_delete — delete a spec file by id.",
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
-			const index = getIndex(ctx.cwd);
-			const path = index.pathForId(params.id);
-			if (!path) return errorResult(`No spec with id "${params.id}".`);
-			try {
-				rmSync(index.absPath(path));
-			} catch (err) {
-				return errorResult(`Failed to delete ${path}: ${(err as Error).message}`);
-			}
-			return textResult(`Deleted ${path} (id: ${params.id}).`, { id: params.id, path });
+			return withMutation(ctx.cwd, (index) => {
+				const record = index.recordForId(params.id);
+				const path = record?.rel;
+				if (!path) return errorResult(`No spec with id "${params.id}".`);
+				try {
+					if (!stillCurrent(ctx.cwd, record))
+						return errorResult("Spec changed during scan. Retry the deletion.");
+					rmSync(record.abs);
+				} catch (err) {
+					return errorResult(`Failed to delete ${path}: ${(err as Error).message}`);
+				}
+				return textResult(`Deleted ${path} (id: ${params.id}).`, { id: params.id, path });
+			});
 		},
 	});
 }

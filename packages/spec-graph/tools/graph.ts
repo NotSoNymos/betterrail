@@ -27,7 +27,7 @@ export function registerSpecGraph(pi: ExtensionAPI): void {
 			"spec_graph — walk a bounded slice of the spec-graph (subtree / ancestors / neighbors) from a node.",
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
-			const graph = getIndex(ctx.cwd).graph();
+			const graph = (await getIndex(ctx.cwd).readAsync()).graph();
 			if (!graph.nodes.has(params.root)) {
 				return errorResult(`No spec with id "${params.root}".`);
 			}

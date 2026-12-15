@@ -1043,7 +1043,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `ws.send`s each batch to the requesting `clientKey`'s socket only (sockets ≥
   `TEXT_SEARCH_PROTOCOL_VERSION`; a gone socket drops the batch, the terminal / MCP-login pattern). The
   `workspace.fsChanged` publisher also
-  calls `invalidateRoot(worktreePath)` so a watched workspace's file list and spec snapshot refresh on the
+  calls `invalidateRoot(worktreePath, changes)` so a watched workspace's file list and spec snapshot refresh on the
   next keystroke. `fs.readFile` forwards `maxBytes` to `fs`.
 
 **Artifacts wiring** ([[submodule-server-artifacts]]): the `workspace.fsChanged` publisher hands every
@@ -1381,3 +1381,10 @@ sound route is snapshot-at-add, never freeze-on-drift.
 One optional persisted `ReviewComment` field carries finding provenance: `origin?: { todoId, reviewedSha,
 sessionId }` — **landed**. The wire `stale?: boolean` is derived by the host per client snapshot, never
 stored. No new tool parameter, no new `status`/`anchorState` enum value.
+
+## BetterRail responsiveness
+
+The host samples timer delay and resident memory once a second with one unreferenced timer per server.
+The existing health check keeps its plain response. Loopback clients can read aggregate process counters
+at `GET /health/performance`. No session data, workspace paths or settings are included. The sampler stops
+with the server. Spec reads share an asynchronous per-root scan. File-list invalidation remains independent.

@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	evictSpecIndex,
 	evictSpecRoot,
 	invalidateSpecSnapshot,
 	projectHasSpecs,
@@ -34,7 +33,7 @@ beforeEach(() => {
 			},
 		]),
 	);
-	evictSpecIndex("ws1");
+	evictSpecRoot(worktree);
 });
 
 afterEach(() => {
@@ -48,7 +47,7 @@ function writeSpec(rel: string, frontmatter: string): void {
 	writeFileSync(join(worktree, rel), `---\n${frontmatter}\n---\n\n## Body\n\nProse.\n`);
 }
 
-test("maps spec files to wire DTOs (title falls back to id; absent status/parent are omitted)", () => {
+test("maps spec files to wire DTOs (title falls back to id; absent status/parent are omitted)", async () => {
 	writeSpec("SPEC.md", "id: root-spec\ntype: goal-and-requirements\ntitle: Root\ntags: [v1]");
 	writeSpec(
 		"module-a/SPEC.md",
@@ -56,7 +55,7 @@ test("maps spec files to wire DTOs (title falls back to id; absent status/parent
 	);
 	writeFileSync(join(worktree, "README.md"), "# not a spec\n");
 
-	const { nodes } = specGraph("ws1");
+	const { nodes } = await specGraph("ws1");
 	expect(nodes.map((n) => n.id).sort()).toEqual(["mod-a", "root-spec"]);
 
 	const root = nodes.find((n) => n.id === "root-spec");
@@ -74,77 +73,74 @@ test("maps spec files to wire DTOs (title falls back to id; absent status/parent
 	expect(modA?.path).toBe("module-a/SPEC.md");
 });
 
-test("throws for an unknown workspace", () => {
-	expect(() => specGraph("nope")).toThrow("Unknown workspace: nope");
+test("throws for an unknown workspace", async () => {
+	await expect(specGraph("nope")).rejects.toThrow("Unknown workspace: nope");
 });
 
-test("projectHasSpecs ignores ephemeral task-specs — only a durable spec signals 'set up'", () => {
+test("projectHasSpecs ignores ephemeral task-specs — only a durable spec signals 'set up'", async () => {
 	const root = mkdtempSync(join(tmpdir(), "trpi-proj-test-"));
 	try {
 		writeFileSync(
 			join(root, "TASK-x.md"),
 			"---\nid: task-x\ntype: task-spec\ntitle: Scratch\n---\n\n## Body\n",
 		);
-		expect(projectHasSpecs(root)).toBe(false);
+		expect(await projectHasSpecs(root)).toBe(false);
 
 		writeFileSync(
 			join(root, "SPEC.md"),
 			"---\nid: real\ntype: module-design\ntitle: Real\n---\n\n## Body\n",
 		);
-		expect(projectHasSpecs(root)).toBe(true);
+		invalidateSpecSnapshot(root);
+		expect(await projectHasSpecs(root)).toBe(true);
+		evictSpecRoot(root);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
 });
 
-test("revalidates on read: a spec added after the first fetch appears on the next", () => {
+test("revalidates after markdown changes", async () => {
 	writeSpec("SPEC.md", "id: root-spec\ntype: goal-and-requirements\ntitle: Root");
-	expect(specGraph("ws1").nodes).toHaveLength(1);
+	expect((await specGraph("ws1")).nodes).toHaveLength(1);
 
 	writeSpec("module-b/SPEC.md", "id: mod-b\ntype: module-design\ntitle: Mod B\nparent: root-spec");
-	expect(
-		specGraph("ws1")
-			.nodes.map((n) => n.id)
-			.sort(),
-	).toEqual(["mod-b", "root-spec"]);
+	invalidateSpecSnapshot(worktree, { paths: ["module-b/SPEC.md"], truncated: false });
+	expect((await specGraph("ws1")).nodes.map((n) => n.id).sort()).toEqual(["mod-b", "root-spec"]);
 });
 
-test("evictSpecIndex drops the cached index; a later read rebuilds cleanly", () => {
+test("evictSpecRoot drops the cached index; a later read rebuilds cleanly", async () => {
 	writeSpec("SPEC.md", "id: root-spec\ntype: goal-and-requirements\ntitle: Root");
-	expect(specGraph("ws1").nodes).toHaveLength(1);
+	expect((await specGraph("ws1")).nodes).toHaveLength(1);
 
-	evictSpecIndex("ws1");
-	expect(specGraph("ws1").nodes.map((n) => n.id)).toEqual(["root-spec"]);
+	evictSpecRoot(worktree);
+	expect((await specGraph("ws1")).nodes.map((n) => n.id)).toEqual(["root-spec"]);
 });
 
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const snapshotIds = (root: string) => specSnapshot(root).entries.map((entry) => entry.id);
 
 test("a spec snapshot builds off the request, and a change is rebuilt only when it is read", async () => {
 	evictSpecRoot(worktree);
 	writeSpec("SPEC.md", "id: root\ntype: module-design\ntitle: Root");
 	expect(specSnapshot(worktree)).toMatchObject({ entries: [], built: false });
-	await settle();
+	await specSnapshot(worktree).rebuilding;
 	expect(specSnapshot(worktree)).toMatchObject({ built: true, rebuilding: null });
 	expect(snapshotIds(worktree)).toEqual(["root"]);
 
 	writeSpec("auth/SPEC.md", "id: auth\ntype: module-design\ntitle: Auth");
 	invalidateSpecSnapshot(worktree);
-	await settle();
 	expect(specSnapshot(worktree).rebuilding).not.toBeNull();
 	expect(snapshotIds(worktree)).toEqual(["root"]);
-	await settle();
+	await specSnapshot(worktree).rebuilding;
 	expect(snapshotIds(worktree).sort()).toEqual(["auth", "root"]);
 });
 
 test("an evicted root is never brought back by a build still pending for it", async () => {
 	evictSpecRoot(worktree);
 	writeSpec("SPEC.md", "id: root\ntype: module-design\ntitle: Root");
-	specSnapshot(worktree);
+	const pending = specSnapshot(worktree).rebuilding;
 	evictSpecRoot(worktree);
-	await settle();
+	await pending;
 	expect(specSnapshot(worktree)).toMatchObject({ entries: [], built: false });
-	await settle();
+	await specSnapshot(worktree).rebuilding;
 	expect(snapshotIds(worktree)).toEqual(["root"]);
 	evictSpecRoot(worktree);
 });
@@ -180,4 +176,46 @@ test("section search builds its index off the request, then ranks sections and f
 			.search("zebra", 5)
 			.hits.map((hit) => hit.path),
 	).toEqual(["zoo/SPEC.md"]);
+});
+
+test("graph, project and palette coalesce and skip exact background exclusions", async () => {
+	mkdirSync(join(worktree, ".thinkrail"));
+	writeFileSync(
+		join(worktree, ".thinkrail/watch-exclude"),
+		"artifacts/heavy/\n# comment\n../bad\n",
+	);
+	writeSpec("artifacts/heavy/SPEC.md", "id: hidden\ntype: module-design");
+	writeSpec("artifacts/heavy-old/SPEC.md", "id: visible\ntype: module-design");
+	const cold = specSnapshot(worktree);
+	const graph = specGraph("ws1");
+	expect(specSections(worktree).rebuilding).toBe(cold.rebuilding);
+	expect(await projectHasSpecs(worktree)).toBe(true);
+	const first = await graph;
+	expect(first.nodes.map((n) => n.id)).toEqual(["visible"]);
+	expect(snapshotIds(worktree)).toEqual(["visible"]);
+	expect(await specGraph("ws1")).toBe(first);
+	writeFileSync(join(worktree, "x.ts"), "");
+	invalidateSpecSnapshot(worktree, { paths: ["x.ts"], truncated: false });
+	expect(await specGraph("ws1")).toBe(first);
+	writeFileSync(join(worktree, ".thinkrail/watch-exclude"), "");
+	invalidateSpecSnapshot(worktree, { paths: [".thinkrail/watch-exclude"], truncated: false });
+	expect((await specGraph("ws1")).nodes).toHaveLength(2);
+});
+test("folder changes, overflow, TTL and mid-flight changes revalidate the snapshot", async () => {
+	const first = specGraph("ws1");
+	writeSpec("docs.v2/SPEC.md", "id: doc\ntype: module-design");
+	invalidateSpecSnapshot(worktree, { paths: ["docs.v2/SPEC.md"], truncated: false });
+	expect((await first).nodes).toHaveLength(1);
+	writeSpec("added.v1/SPEC.md", "id: second\ntype: module-design");
+	invalidateSpecSnapshot(worktree, { paths: ["added.v1"], truncated: false });
+	expect((await specGraph("ws1")).nodes).toHaveLength(2);
+	rmSync(join(worktree, "docs.v2"), { recursive: true });
+	invalidateSpecSnapshot(worktree, { paths: ["docs.v2"], truncated: false });
+	expect((await specGraph("ws1")).nodes).toHaveLength(1);
+	writeSpec("again.md", "id: again\ntype: module-design");
+	invalidateSpecSnapshot(worktree, { paths: [], truncated: true });
+	expect((await specGraph("ws1")).nodes).toHaveLength(2);
+	writeSpec("missed.md", "id: missed\ntype: module-design");
+	await specSnapshot(worktree, Date.now() + 61000).rebuilding;
+	expect(snapshotIds(worktree)).toHaveLength(3);
 });
