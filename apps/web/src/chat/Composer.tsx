@@ -5,6 +5,8 @@ import {
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
+	RiPauseFill,
+	RiPlayFill,
 	RiSparkling2Line as Sparkles,
 	RiStopFill as StopFill,
 } from "@remixicon/react";
@@ -371,6 +373,8 @@ interface ComposerProps {
 		files: PromptFile[],
 		upload: ComposerUpload,
 	) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
+	modelPaused?: boolean | undefined;
+	onTogglePause?: () => void;
 	onAbort: () => void;
 	onEnterTranscript?: () => void;
 	onShiftTabOut?: () => boolean;
@@ -430,6 +434,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onSelectModel,
 		onSelectThinking,
 		onSubmit,
+		modelPaused,
+		onTogglePause,
 		onAbort,
 		onEnterTranscript,
 		onShiftTabOut,
@@ -683,12 +689,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const pickMention = (c: MentionCandidate) => {
 		const before = value.slice(0, start);
 		const after = value.slice(caret);
-		const insert = c.kind === "dir" ? `@${c.path}/` : `@${c.path}`;
-		const suffix = c.kind === "dir" ? "" : " ";
-		replaceDraft(
-			`${before}${insert}${suffix}${after}`,
-			before.length + insert.length + suffix.length,
-		);
+		const file = /^\s/.test(c.path) ? `./${c.path}` : c.path;
+		const insert = c.kind === "dir" ? `@${c.path}/` : `${file} `;
+		replaceDraft(`${before}${insert}${after}`, before.length + insert.length);
 	};
 
 	const slashCompletion = useSlashCommandCompletion({
@@ -1356,6 +1359,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								className={cn(collapsed && "@max-xs:hidden")}
 							/>
 						</span>
+						{isStreaming && modelPaused !== undefined && onTogglePause ? (
+							<IconButton
+								icon={modelPaused ? RiPlayFill : RiPauseFill}
+								data-testid="chat-pause"
+								aria-pressed={modelPaused}
+								label={t(modelPaused ? "chat.composer.resume" : "chat.composer.pause")}
+								onClick={onTogglePause}
+								size={islandControl ?? "m"}
+								className="shrink-0"
+							/>
+						) : null}
 						{isStreaming ? (
 							<Button
 								variant="ghost"

@@ -1078,7 +1078,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostExtensionNames: HOST_BUILTIN_EXTENSION_NAMES,
 		hostToolFactories: HOST_INLINE_FACTORIES,
 		onChange: () => {
+			releaseDisabledExtensionQueries();
 			refreshInstalledExtensions();
+			publishPiPackagesChanged();
 			publishScoped(WS_CHANNELS.extensionsChanged, {});
 		},
 	});
@@ -1350,6 +1352,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		stopAllWatches();
 		stopUserMcpWatch();
 		stopInstalledExtensions();
+		releaseDisabledExtensionQueries();
 		stopLocalesWatch();
 		stopThemesWatch();
 		stopFontsWatch();
