@@ -1,4 +1,5 @@
 import {
+	MODEL_PAUSE_PROTOCOL_VERSION,
 	type PromptHit,
 	type QueueLane,
 	type SessionQueueContent,
@@ -38,6 +39,7 @@ import {
 	selectChatPersisted,
 	selectComposerFocusRequested,
 	selectPickerModels,
+	selectPromptMayQueue,
 	selectQuestionMayClaimFocus,
 	selectSkillsStale,
 	selectSupportsMcp,
@@ -150,6 +152,11 @@ export default function ChatView({
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
+	const modelPaused = useAppStore((s) =>
+		(s.protocolVersion ?? 0) >= MODEL_PAUSE_PROTOCOL_VERSION
+			? !!s.sessions[sessionId]?.hostState?.modelPaused
+			: undefined,
+	);
 	const isStreaming = useAppStore((s) => s.sessions[sessionId]?.isStreaming ?? false);
 	const awaitingResponse = useAppStore(
 		(s) => awaitingToolCallIdOf(s.sessions[sessionId]?.hostState ?? null) != null,
@@ -619,12 +626,8 @@ export default function ChatView({
 			.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
 	};
 
-	const performSend = (
-		text: string,
-		attachments: ChatAttachment[],
-		behavior: Exclude<SubmitBehavior, "interrupt">,
-	) => {
-		const queued = behavior !== "send";
+	const performSend = (text: string, attachments: ChatAttachment[], behavior: SubmitBehavior) => {
+		const queued = behavior !== "send" || selectPromptMayQueue(useAppStore.getState(), sessionId);
 		if (!queued && (text || attachments.length > 0)) {
 			transcriptRef.current?.armImmediateTurn();
 			useAppStore.getState().appendUserMessage(sessionId, text, attachments);
@@ -650,7 +653,8 @@ export default function ChatView({
 					);
 				const unsent = removing || code === "FRAME_TOO_LARGE";
 				if (queued || unsent) restoreTextToDraft(text);
-				if (unsent) composerRef.current?.restoreAttachments(attachments);
+				if (unsent || (queued && method === "session.prompt"))
+					composerRef.current?.restoreAttachments(attachments);
 				if (!queued) {
 					const streaming = useAppStore.getState().sessions[sessionId]?.isStreaming ?? false;
 					transcriptRef.current?.cancelImmediateTurn(streaming);
@@ -661,10 +665,11 @@ export default function ChatView({
 	const abortThenSend = (text: string, attachments: ChatAttachment[]) => {
 		getTransport()
 			.request("session.abort", { sessionId })
-			.then(() => performSend(text, attachments, "send"))
+			.then(() => performSend(text, attachments, "interrupt"))
 			.catch((err) => {
 				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
 				restoreTextToDraft(text);
+				composerRef.current?.restoreAttachments(attachments);
 			});
 	};
 
@@ -945,6 +950,13 @@ export default function ChatView({
 			onSelectModel={onSelectModel}
 			onSelectThinking={onSelectThinking}
 			onSubmit={onSubmit}
+			modelPaused={modelPaused}
+			onTogglePause={() => {
+				const runId = useAppStore.getState().sessions[sessionId]?.hostState?.runId ?? null;
+				void getTransport()
+					.request("session.toggleModelPause", { sessionId, runId })
+					.catch((err) => toast.error(errorText(err), translate("chat.composer.pauseFailed")));
+			}}
 			onAbort={onAbort}
 			onEnterTranscript={() => transcriptRef.current?.focusNewest()}
 			onShiftTabOut={focusWaitingQuestion}

@@ -24,6 +24,7 @@ const REQUEST_WINDOWS = { ordinary: 256, control: 32 } as const;
 type RequestLane = keyof typeof REQUEST_WINDOWS;
 const CONTROL_METHODS: ReadonlySet<WsMethodName> = new Set([
 	"session.abort",
+	"session.toggleModelPause",
 	"session.extUiReply",
 	"session.respondToTool",
 	"session.answerQuestion",

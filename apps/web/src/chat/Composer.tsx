@@ -5,6 +5,8 @@ import {
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
+	RiPauseFill,
+	RiPlayFill,
 	RiSparkling2Line as Sparkles,
 	RiStopFill as StopFill,
 } from "@remixicon/react";
@@ -371,6 +373,8 @@ interface ComposerProps {
 		files: PromptFile[],
 		upload: ComposerUpload,
 	) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
+	modelPaused?: boolean | undefined;
+	onTogglePause?: () => void;
 	onAbort: () => void;
 	onEnterTranscript?: () => void;
 	onShiftTabOut?: () => boolean;
@@ -430,6 +434,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onSelectModel,
 		onSelectThinking,
 		onSubmit,
+		modelPaused,
+		onTogglePause,
 		onAbort,
 		onEnterTranscript,
 		onShiftTabOut,
@@ -683,12 +689,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const pickMention = (c: MentionCandidate) => {
 		const before = value.slice(0, start);
 		const after = value.slice(caret);
-		const insert = c.kind === "dir" ? `@${c.path}/` : `@${c.path}`;
-		const suffix = c.kind === "dir" ? "" : " ";
-		replaceDraft(
-			`${before}${insert}${suffix}${after}`,
-			before.length + insert.length + suffix.length,
-		);
+		const file = /^\s/.test(c.path) ? `./${c.path}` : c.path;
+		const insert = c.kind === "dir" ? `@${c.path}/` : `${file} `;
+		replaceDraft(`${before}${insert}${after}`, before.length + insert.length);
 	};
 
 	const slashCompletion = useSlashCommandCompletion({
@@ -949,6 +952,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onAttachmentNotice,
 	);
 	const refocusField = () => focusSelection(caret);
+	const compactPause = collapsed && focusInside && isStreaming && modelPaused !== undefined;
 	const islandControl = collapsed ? island.control : undefined;
 	const pickerProps = {
 		models,
@@ -1135,7 +1139,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					className={cn(
 						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
 						collapsed
-							? cn("flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4", island.shell)
+							? cn(
+									"flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4",
+									island.shell,
+									compactPause && "@max-xs:gap-0 @max-xs:pl-4",
+								)
 							: cn(
 									"grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-y-4 rounded-md p-4",
 									bubbleRow
@@ -1199,7 +1207,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						className={cn(
 							"relative overflow-hidden rounded-sm tr-text-ui",
 							collapsed
-								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
+								? cn(island.editor, islandStatus ? "w-24 min-w-0" : "min-w-0 flex-1")
 								: cn(
 										"col-span-4 col-start-1 row-start-1 min-h-0",
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
@@ -1335,6 +1343,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						ref={controlsRef}
 						className={cn(
 							"flex shrink-0 items-center gap-4",
+							compactPause && "@max-xs:gap-0",
 							!collapsed && cn("col-start-4 ml-4 self-end", footerRow),
 						)}
 					>
@@ -1356,6 +1365,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								className={cn(collapsed && "@max-xs:hidden")}
 							/>
 						</span>
+						{isStreaming && modelPaused !== undefined && onTogglePause ? (
+							<IconButton
+								icon={modelPaused ? RiPlayFill : RiPauseFill}
+								data-testid="chat-pause"
+								aria-pressed={modelPaused}
+								label={t(modelPaused ? "chat.composer.resume" : "chat.composer.pause")}
+								onClick={onTogglePause}
+								size={islandControl ?? "m"}
+								className="shrink-0"
+							/>
+						) : null}
 						{isStreaming ? (
 							<Button
 								variant="ghost"

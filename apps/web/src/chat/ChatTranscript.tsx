@@ -643,8 +643,8 @@ const ChatTranscript = forwardRef<
 	const onReveal = useCallback(
 		(tool: DividerReveal) => {
 			const store = useAppStore.getState();
-			if (tool === "changes") store.revealChanges(workspaceId);
-			else store.requestToolView(workspaceId, tool);
+			if (tool === "changes") store.revealChanges(workspaceId, { focus: false });
+			else store.requestToolView(workspaceId, tool, { focus: false });
 		},
 		[workspaceId],
 	);
@@ -977,7 +977,7 @@ function DockedTool({
 }) {
 	const Renderer = useToolRenderer(call.toolName);
 	const interaction = useToolInteraction(call.toolCallId, call.toolName, "dock");
-	const props: ToolRenderProps = { ...call, workspaceRoot, onOpenFile, interaction };
+	const props: ToolRenderProps = { ...call, workspaceRoot, onOpenFile, interaction, t: useT() };
 	return (
 		<ToolRendererBoundary
 			renderer={Renderer}
