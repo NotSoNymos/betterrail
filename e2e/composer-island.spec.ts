@@ -588,7 +588,7 @@ for (const order of ["oldest-first", "newest-first"] as const)
 				}
 			};
 			await inside(["chat-pause", "chat-abort", "chat-send"]);
-			await page.getByTestId("chat-composer-shell").click();
+			await page.getByTestId("composer-island-status").click();
 			await expect(page.getByTestId("composer-attach")).toBeVisible();
 			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
 			await inside(["composer-attach", "chat-pause", "chat-abort", "chat-send", "send-menu"]);
