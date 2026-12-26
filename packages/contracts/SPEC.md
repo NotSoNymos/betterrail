@@ -724,7 +724,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`AppConfig`** (`{ theme, themeMode, systemThemePair?, analyticsEnabled, analyticsConsentConfirmed, terminalReplayKb,
   terminalWindowsShell, composerGrowthLimit, questionPanelHeight, chatLineWidth, fileLineWidth, chatLineWidthBounded,
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
-  favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
+  favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, reviewFrequency, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
   onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible

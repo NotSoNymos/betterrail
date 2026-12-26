@@ -1,3 +1,4 @@
+import { restorePause, setPaused, waitForResume } from "./sessionPause";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
@@ -1462,6 +1463,7 @@ async function prepareSessionEntry(
 	lastSettlement: AgentSettlement | null | undefined = undefined,
 ): Promise<PreparedSessionEntry> {
 	const { sessionId } = session;
+	restorePause(session);
 	let terminal: AgentSettlement | null = null;
 	const entry: Entry = {
 		commands,
@@ -1587,7 +1589,6 @@ async function prepareSessionEntry(
 		const projected =
 			baseEvent.type === "queue_update" ? { ...baseEvent, ...queueStateOf(entry) } : baseEvent;
 		if (event.type === "agent_settled") {
-			releaseModelHold(entry.session);
 			entry.activeRunIdle = null;
 			scheduleSettlementInputs(entry);
 			entry.lastSettlement = terminal;
@@ -1846,6 +1847,11 @@ async function createParentSessionInternal(
 				() => skillAdmissionResolver(workspaceId),
 				generation.excludedSessionExtensionPaths,
 				[
+					((pi) => {
+						pi.on("tool_call", async () => {
+							if (session) await waitForResume(session, session.agent.signal);
+						});
+					}) satisfies ExtensionFactory,
 					subagents.extension,
 					createBackgroundCommandsExtension({ service: commands }),
 					resourceInterruptionExtension(() =>
@@ -3621,17 +3627,13 @@ async function waitForAcceptedAnswerGrace(
 	if (timer) clearTimeout(timer);
 }
 
-function releaseModelHold(session: AgentSession): void {
-	const hold = session.modelHold;
-	delete session.modelHold;
-	hold?.dispatchEvent(new Event("resume"));
-}
-
-export function toggleModelPause(sessionId: string, runId: string | null): void {
+export function toggleModelPause(sessionId: string, runId: string | null, paused?: boolean): void {
 	const entry = mustGetEntry(sessionId);
-	if (!hasActiveRun(entry) || stateFromEntry(entry).runId !== runId) return;
-	if (entry.session.modelHold) releaseModelHold(entry.session);
-	else entry.session.modelHold = new EventTarget();
+	const target = paused ?? !entry.session.modelHold;
+	if (target && stateFromEntry(entry).runId !== runId) {
+		throw new Error("The active turn changed. Retry Pause.");
+	}
+	setPaused(entry.session, target);
 	publishEntryState(entry);
 }
 
@@ -3684,6 +3686,10 @@ async function abortEntry(
 		restoredQueue = mergeQueueContent(restoredQueue, clearEntryQueue(entry, includeHeld));
 	}
 	await entry.session.abort();
+	if (restoreQueue && entry.session.modelHold) {
+		setPaused(entry.session, false);
+		publishEntryState(entry);
+	}
 	return restoredQueue;
 }
 

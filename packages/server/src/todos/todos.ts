@@ -20,7 +20,7 @@ import { getWorkspace, isChatWorkspace } from "../workspaces";
 import { enqueueTodoMutation, settleChangeArtifacts, unattributedChanges } from "./artifacts";
 import { dropItemBaseline, readBaselines, removeSessionBaselines } from "./baselines";
 import {
-	AUTO_CYCLES_TERMINAL,
+	hasAutoRequest,
 	clearAutoCycles,
 	clearReviewPending,
 	commitReviewTransition,
@@ -451,6 +451,7 @@ export function recordAgentChangesRequested(params: {
 	id: string;
 	note?: string;
 	autoCycles: number;
+	delivered?: boolean;
 }): { item: StoredItem; terminateRound: () => void } {
 	const { root, item } = reviewableItem(params);
 	const requestId = randomUUID();
@@ -462,13 +463,13 @@ export function recordAgentChangesRequested(params: {
 			at: new Date().toISOString(),
 		},
 		autoCycles: params.autoCycles,
-		autoCycleRequest: requestId,
+		...(params.delivered === false ? {} : { autoCycleRequest: requestId }),
 		clearPending: true,
 	});
 	return {
 		item,
 		terminateRound: () =>
-			setAutoCycles(root, params.sessionId, params.id, AUTO_CYCLES_TERMINAL, requestId),
+			setAutoCycles(root, params.sessionId, params.id, Math.max(0, params.autoCycles - 1), requestId),
 	};
 }
 
@@ -484,6 +485,10 @@ export function todoReviewRecord(params: {
 
 /** Auto fix→re-review cycles spent on an item, durable independent of the review record (survives
  * the path-list fallback's `dropReviewRecord` — see `todos/artifacts.ts`, `reviews.ts`). */
+export function hasPendingFix(params: { workspaceId: string; sessionId: string; id: string }) {
+	return hasAutoRequest(getWorkspace(params.workspaceId).worktreePath, params.sessionId, params.id);
+}
+
 export function todoReviewAutoCycles(params: {
 	workspaceId: string;
 	sessionId: string;

@@ -56,6 +56,7 @@ export {
 	isQuestionPanelHeight,
 	isRetriedAttempt,
 	isReviewAutoFixRounds,
+	isReviewFrequency,
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSkillGroupEnabled,

@@ -506,22 +506,15 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   a review-level comment, but a store-write failure propagates and cancels the review rather than silently
   dropping the finding while still spending the cycle) and then spends the fix budget.
   **The round cap is the same on both paths.** `autoCycles` counts the fix rounds actually delivered;
-  `canAutoFix = reviewAutoFix !== false && spent !== AUTO_CYCLES_TERMINAL && spent < reviewAutoFixRounds`
-  (`todoReviewAutoCycles`, the limit read from config at verdict time, default 3), and the record is
-  written with `autoCycles: canAutoFix ? spent + 1 : AUTO_CYCLES_TERMINAL` — a positive count means "the
-  worker was actually asked to fix, this item awaits its re-review", the negative terminal mark means
-  "the human decides now" and survives a later raise of the limit. Reading the limit at verdict time means
-  a fix already sent always gets its re-review even if the limit was lowered meanwhile; only the next
-  `request_changes` stops. Recording a round without asking anyone to fix would strand the item:
-  `maybeAutoReReview`'s trigger reads exactly that value, and nothing would ever produce the fresh delta it
-  waits for. **A round is spent only once the worker accepts the fix.** On the button path `deliverFixToWorker` owns
+  `canAutoFix = reviewAutoFix !== false && spent < reviewAutoFixRounds`. The current cap applies at
+  verdict time and undelivered requests have no active delivery token. See planReview.SPEC.md.
+  **A round is spent only once the worker accepts the fix.** On the button path `deliverFixToWorker` owns
   the whole critical section — file the findings, record the optimistic round `spent + 1`, select and mark them
   `sent`, then send — with filing through mark held in one `withReviewLock` so no interleaved Review send
   can grab the just-filed drafts before reservation. Failure splits on whether filing completed: a *filing*
   failure throws before any record so the review cancels (`fileFindings` having compensated its partial
   persist), while any *post-filing* failure — a send rejection (worker detached, busy, pre-turn refusal)
-  **or any preparation failure** (snapshot/package/mark) — re-records the item terminally
-  (`AUTO_CYCLES_TERMINAL`) on top of the optimistic round, alongside the `rollbackSend` that returns any marked findings to `draft`.
+  **or any preparation failure** (snapshot/package/mark) — refunds the optimistic round, alongside the `rollbackSend` that returns any marked findings to `draft`.
   A post-filing failure escaping as a throw would strand the item at the optimistic round — the whole point of
   the unified catch. Leaving that round there would strand the step forever: nothing asked the worker to change anything, so
   no fresh delta can ever reach `maybeAutoReReview`, while a later review would count the undelivered

@@ -28,7 +28,7 @@ interface ReviewsFile {
 	// committed (shared window / foreign dirt) drops the item's `items` entry entirely so the item reads
 	// `unreviewed` again (no sha to watermark a path-list delta against — see `todos/artifacts.ts`), but
 	// the auto-cycle cap must survive that reset, else the dropped record silently regrants a spent cycle.
-	// Value = fix rounds delivered, or AUTO_CYCLES_TERMINAL. Version 1 used `2` as its terminal mark.
+	// Delivered rounds. A request token separately identifies an outstanding automatic fix.
 	autoCycles?: Record<string, number>;
 	autoCycleRequests?: Record<string, string>;
 }
@@ -52,12 +52,12 @@ function isRecord(raw: unknown): raw is TodoReviewRecord {
 	);
 }
 
-function parseAutoCycles(raw: unknown, legacy: boolean): Record<string, number> | undefined {
+function parseAutoCycles(raw: unknown): Record<string, number> | undefined {
 	if (typeof raw !== "object" || raw === null) return undefined;
 	const autoCycles = Object.fromEntries(
 		Object.entries(raw)
 			.filter((entry): entry is [string, number] => typeof entry[1] === "number")
-			.map(([id, n]) => [id, legacy && n >= 2 ? AUTO_CYCLES_TERMINAL : n]),
+			.map(([id, n]) => [id, Number.isSafeInteger(n) && n > 0 ? n : 0]),
 	);
 	return Object.keys(autoCycles).length > 0 ? autoCycles : undefined;
 }
@@ -88,7 +88,7 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 			}
 			if (Object.keys(pending).length > 0) file.pending = pending;
 		}
-		const autoCycles = parseAutoCycles(o.autoCycles, o.version !== 2);
+		const autoCycles = parseAutoCycles(o.autoCycles);
 		if (autoCycles) file.autoCycles = autoCycles;
 		if (autoCycles && typeof o.autoCycleRequests === "object" && o.autoCycleRequests) {
 			for (const [id, request] of Object.entries(o.autoCycleRequests)) {
@@ -142,6 +142,10 @@ export function clearReviewPending(root: string, sessionId: string, id: string):
 	if (!file.pending?.[id]) return;
 	delete file.pending[id];
 	writeFile(root, sessionId, file);
+}
+
+export function hasAutoRequest(root: string, sessionId: string, id: string): boolean {
+	return Boolean(readFile(root, sessionId).autoCycleRequests?.[id]);
 }
 
 export function readAutoCycles(root: string, sessionId: string, id: string): number | undefined {
@@ -229,7 +233,7 @@ export function restoreReviewRecord(
 
 export function clearAutoCycles(root: string, sessionId: string, id: string): void {
 	const file = readFile(root, sessionId);
-	if (!file.autoCycles?.[id]) return;
+	if (file.autoCycles?.[id] === undefined) return;
 	delete file.autoCycles[id];
 	delete file.autoCycleRequests?.[id];
 	writeFile(root, sessionId, file);

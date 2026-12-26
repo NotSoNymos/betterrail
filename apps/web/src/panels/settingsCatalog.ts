@@ -1,5 +1,6 @@
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
+	REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	CACHE_WARMING_SETTINGS_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
@@ -94,6 +95,13 @@ export const SETTING = {
 		label: "settings.models.agentReview",
 		description: "settings.models.agentReviewDescription",
 		requiresProtocolVersion: AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
+	},
+	reviewFrequency: {
+		id: "review-frequency",
+		section: SettingsSection.Models,
+		label: "settings.models.frequency",
+		description: "settings.models.frequencyDescription",
+		requiresProtocolVersion: REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	},
 	autoFix: {
 		id: "auto-fix",

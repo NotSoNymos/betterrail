@@ -1,6 +1,8 @@
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
+	REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	type AppConfigUpdate,
+	isReviewFrequency,
 	type ModelDefault,
 	REVIEW_AUTO_FIX_ROUNDS,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
@@ -116,6 +118,8 @@ export function ModelsSettings() {
 	const preferences = useModelPreferences(visibleModels);
 	const customEndpoints = useCustomEndpoints();
 	const chat = useDefaultPair(allModels);
+	const frequency = useAppStore((s) => s.reviewFrequency);
+	const frequencyReset = useConfigReset("reviewFrequency", "settings.models.frequencyFailed");
 	const agentReviewReset = useConfigReset(
 		"agentReviewEnabled",
 		"settings.models.agentReviewFailed",
@@ -243,6 +247,30 @@ export function ModelsSettings() {
 							/>
 						}
 						reset={agentReviewReset}
+					/>
+				) : null}
+				{protocolVersion !== null && protocolVersion >= REVIEW_FREQUENCY_PROTOCOL_VERSION ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.reviewFrequency)}
+						reset={frequencyReset}
+						control={
+							<select
+								className="rounded border border-border-muted bg-container-workspace-bg px-2 py-1 text-sm"
+								aria-label={t("settings.models.frequency")}
+								value={frequency}
+								onChange={(event) => {
+									const reviewFrequency = event.currentTarget.value;
+									if (isReviewFrequency(reviewFrequency)) {
+										void saveSettings({ reviewFrequency }, t("settings.models.frequencyFailed"));
+									}
+								}}
+							>
+								<option value="step">{t("settings.models.frequencyStep")}</option>
+								<option value="group">{t("settings.models.frequencyGroup")}</option>
+								<option value="plan">{t("settings.models.frequencyPlan")}</option>
+								<option value="manual">{t("settings.models.frequencyManual")}</option>
+							</select>
+						}
 					/>
 				) : null}
 				<SettingsRow

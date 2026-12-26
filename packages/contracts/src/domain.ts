@@ -1651,7 +1651,14 @@ export interface SubagentCatalogEntry {
 	thinking?: ThinkingLevel;
 }
 
+export type ReviewFrequency = "step" | "group" | "plan" | "manual";
+
+export function isReviewFrequency(value: unknown): value is ReviewFrequency {
+	return value === "step" || value === "group" || value === "plan" || value === "manual";
+}
+
 export interface AppConfig extends ThemePreference {
+	reviewFrequency: ReviewFrequency;
 	analyticsEnabled: boolean;
 	analyticsConsentConfirmed: boolean;
 	/** When true, the client may raise out-of-app attention notifications (still gated by browser permission). */
@@ -2229,6 +2236,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	recentModels: [],
 	reviewAutoFix: false,
 	reviewAutoFixRounds: REVIEW_AUTO_FIX_ROUNDS.default,
+	reviewFrequency: "step",
 	agentReviewEnabled: false,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: SUBAGENT_MAX_CONCURRENT.default,

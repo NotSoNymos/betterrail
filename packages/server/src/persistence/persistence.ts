@@ -28,6 +28,7 @@ import {
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
+	isReviewFrequency,
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
@@ -783,6 +784,9 @@ export function loadConfig(): AppConfig {
 		reviewAutoFixRounds: isReviewAutoFixRounds(value.reviewAutoFixRounds)
 			? value.reviewAutoFixRounds
 			: DEFAULT_CONFIG.reviewAutoFixRounds,
+		reviewFrequency: isReviewFrequency(value.reviewFrequency)
+			? value.reviewFrequency
+			: DEFAULT_CONFIG.reviewFrequency,
 		agentReviewEnabled:
 			typeof value.agentReviewEnabled === "boolean"
 				? value.agentReviewEnabled

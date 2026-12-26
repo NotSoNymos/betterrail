@@ -173,7 +173,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 149;
+export const PROTOCOL_VERSION = 150;
+export const REVIEW_FREQUENCY_PROTOCOL_VERSION = 150;
 export const MODEL_PAUSE_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
@@ -1454,7 +1455,7 @@ export interface WsMethodMap {
 		params: { sessionId: string; kind: QueueLane; index: number };
 		result: RemovedQueuedMessage;
 	};
-	"session.toggleModelPause": { params: { sessionId: string; runId: string | null }; result: Ack };
+	"session.toggleModelPause": { params: { sessionId: string; runId: string | null; paused?: boolean }; result: Ack };
 	"session.abort": {
 		params: { sessionId: string; restoreQueue?: boolean };
 		result: Ack & { restoredQueue?: SessionQueueContent };

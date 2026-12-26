@@ -154,10 +154,7 @@ as a permanently open foreign window and force every sibling chat into the fallb
   review read `spent` as 0 and granted a second automated cycle past the cap). `approveTodoReview` clears
   it (a settled round resets the counter for the next one); `recordAgentChangesRequested` writes it
   independently of the record it also writes; `todoReviewAutoCycles` is the read side. A value is the
-  number of fix rounds delivered, or `AUTO_CYCLES_TERMINAL` (-1, exported from the barrel) once the human
-  decides. The sidecar is `version: 2`; a version-1 file used `2` as its terminal mark, so reading one maps
-  any `>= 2` to terminal — otherwise a step that ended its cycle before the upgrade would be read as two
-  rounds spent and silently granted more (and an unasked re-review).
+  number of delivered rounds. Negative legacy markers reset to zero, and old positive counts remain numeric.
 
 The host's own on-disk state (anything under `WORKSPACE_INTERNAL_DIR` = `.thinkrail/…`, e.g. the todos
 JSON under `context/todos/`) is filtered out of every change set — writing a todo shows up in `git status`
@@ -295,7 +292,7 @@ completion note, agent-authored via `todo_plan_summary`; item `summary` rides th
   `requestId`; compensation restores the previous record only while that exact request is still current,
   so a delayed send failure cannot erase a newer verdict or retry. For an automatic fix,
   `recordAgentChangesRequested` returns `terminateRound` instead: preserve the agent verdict, watermark
-  and any pending review, setting only its matching round's `autoCycles` to terminal on non-delivery.
+  and any pending review, refunding only its matching round on non-delivery.
   Its identity lives beside the counter in `autoCycleRequests`, not on the verdict: a path-only redo
   drops the watermark but must leave a parked round cancellable, even across unrelated sidecar writes.
 
@@ -316,12 +313,9 @@ partial failure between writes could otherwise strand an item `changes_requested
 its pending mark still set, which no cancel would undo. The auto-cycle mechanics — the
 host's **round cap** (`reviewAutoFixRounds`, default 3): each `request_changes` within the budget
 auto-sends the reviewer's findings to the worker (autoCycles = rounds delivered), each fixed revision
-auto-re-reviews (trigger requires autoCycles > 0 + a fresh
-delta — a sha appended past the watermark, OR the state reading `unreviewed` because the path-list
-fallback reset it, itself the delta signal a path-list item has no sha to carry — see the fallback's
-autoCycles durability above), and a `request_changes` past the budget records `AUTO_CYCLES_TERMINAL` —
-the human decides; the cap is **short-circuited when the `reviewAutoFix` setting is off** —
-`host/requestReview` then records the verdict terminally with no send, so findings just wait for the human). The reviewer's
+can trigger re-review on a fresh delta when a delivery token exists. A capped or disabled
+verdict retains the count without leaving a pending delivery. Legacy negative values start at zero.
+The reviewer's
 findings are **agent-authored review comments** in the reviews module (`author: "agent"`), never a
 parallel store; orchestration/sends live in `host/requestReview.ts`. **Host-restart safety:** the
 in-flight bookkeeping is memory-only, so a `pending` mark from a review still running when the host last

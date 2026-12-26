@@ -38,7 +38,7 @@ import * as reviews from "../reviews";
 import { getReviewSnapshot } from "../reviews";
 import { resetConfigCache, updateConfig } from "../settings";
 import * as todos from "../todos";
-import { AUTO_CYCLES_TERMINAL, todoReviewAutoCycles, todoReviewRecord } from "../todos";
+import { todoReviewAutoCycles, todoReviewRecord } from "../todos";
 import { getWorkspace } from "../workspaces";
 import * as acknowledgements from "./ackSend";
 import { handleRequest } from "./handlers";
@@ -423,7 +423,7 @@ test.each([
 		} else {
 			if (timing === "path delta") expect(todoReviewRecord(ref)).toBeUndefined();
 			else expect(todoReviewRecord(ref)?.feedback).toBe("off-by-one");
-			expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+			expect(todoReviewAutoCycles(ref)).toBe(0);
 		}
 		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("draft");
 	} finally {
@@ -581,7 +581,7 @@ test("request_changes with auto-fix OFF files the findings but sends nothing —
 	await settle(sessionId, id);
 
 	const ref = { workspaceId: WS, sessionId, id };
-	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref)).toBe(0);
 	const comments = (await getReviewSnapshot(WS)).comments.filter((c) => c.origin?.todoId === id);
 	expect(comments[0]?.status).toBe("draft");
 });
@@ -599,13 +599,13 @@ test("request_changes past the configured rounds is terminal — the round cap s
 
 	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
 	await settle(sessionId, id);
-	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref)).toBe(3);
 
-	// Terminal stays terminal even when the limit is raised later: the human owns the step now.
+	// Raising the cap makes the remaining budget available on the next verdict.
 	updateConfig({ reviewAutoFixRounds: 10 });
 	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
 	await settle(sessionId, id);
-	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref)).toBe(4);
 });
 
 test("a one-round limit makes the first re-review's request_changes terminal", async () => {
@@ -620,7 +620,7 @@ test("a one-round limit makes the first re-review's request_changes terminal", a
 
 	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
 	await settle(sessionId, id);
-	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref)).toBe(1);
 });
 
 test("auto re-review follows a later round's fix but never a terminal step", async () => {
@@ -655,7 +655,7 @@ test("auto re-review follows a later round's fix but never a terminal step", asy
 	);
 	await settle(sessionId, id);
 	expect(reReviewed).toBe(true);
-	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref)).toBe(2);
 
 	fixLands("sha4");
 	reReviewed = false;
@@ -705,7 +705,7 @@ test("a subagent that returns no parsable verdict clears the reviewing mark inst
 	expect(itemReviewActive(sessionId, id)).toBe(false);
 });
 
-test("a fix the worker never accepted ends the automatic rounds instead of stranding the step", async () => {
+test("a fix the worker never accepted refunds the undelivered round", async () => {
 	// No session exists for this id, so the structured fix send rejects before the worker's turn.
 	const sessionId = "sess-detached";
 	const id = committedItem(sessionId);
@@ -715,9 +715,9 @@ test("a fix the worker never accepted ends the automatic rounds instead of stran
 	await settle(sessionId, id);
 
 	expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
-	// Terminal, not mid-cycle: nothing asked the worker to change anything, so no fresh delta will ever
+	// No round spent: nothing asked the worker to change anything, so no fresh delta will ever
 	// reach maybeAutoReReview — recording cycle 1 here would strand the step forever.
-	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref)).toBe(0);
 	// The findings are back to draft, so a later manual Ask-to-fix still carries them.
 	const comments = (await getReviewSnapshot(WS)).comments.filter((c) => c.origin?.todoId === id);
 	expect(comments).toHaveLength(1);
@@ -809,7 +809,7 @@ test("a tool request_review queues behind a button review of another step on the
 	expect(overlapped).toBe(false);
 });
 
-test("a fix whose preparation fails ends the automatic rounds instead of stranding the step", async () => {
+test("a fix whose preparation fails refunds the undelivered round", async () => {
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);
 	const ref = { workspaceId: WS, sessionId, id };
@@ -827,9 +827,9 @@ test("a fix whose preparation fails ends the automatic rounds instead of strandi
 	}
 
 	expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
-	// Terminal, not mid-cycle: no fix reached the worker, so nothing will ever produce the delta
+	// No round spent: no fix reached the worker, so nothing will ever produce the delta
 	// maybeAutoReReview waits for — recording cycle 1 here would strand the step forever.
-	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref)).toBe(0);
 	// A marked finding was rolled back to draft (here none had been marked yet, but the invariant holds).
 	const comments = (await getReviewSnapshot(WS)).comments.filter((c) => c.origin?.todoId === id);
 	expect(comments).toHaveLength(1);
@@ -1444,5 +1444,33 @@ test("agent-delivered findings emit review_comment_sent on the button, tool and 
 	} finally {
 		await shutdownAnalytics();
 		resetAnalyticsForTests();
+	}
+});
+
+test("plan mode waits, then reviews both steps once and settles both watermarks", async () => {
+	updateConfig({ reviewFrequency: "plan" });
+	const sessionId = await workerSession();
+	const first = committedItem(sessionId, "first");
+	const last = committedItem(sessionId, "last");
+	const store = new TodoStore(worktree, sessionId);
+	let calls = 0;
+	installRequestReviewSeam(async (_workspace, _session, pkg) => {
+		calls++;
+		expect(pkg).toContain(first);
+		expect(pkg).toContain(last);
+		return { childSessionId: "child", status: "completed", finalText: approve };
+	});
+	const ctx = { sessionManager: { getSessionId: () => sessionId } } as unknown as ExtensionToolContext;
+	const check = (itemId: string) =>
+		createRequestReviewTool().execute("tc", { itemId }, undefined, undefined, ctx);
+	store.update(first, { status: "done" });
+	await check(first);
+	expect(calls).toBe(0);
+	store.update(last, { status: "done" });
+	await check(last);
+	await check(first);
+	expect(calls).toBe(1);
+	for (const id of [first, last]) {
+		expect(todoReviewRecord({ workspaceId: WS, sessionId, id })?.state).toBe("reviewed");
 	}
 });

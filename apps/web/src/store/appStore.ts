@@ -68,6 +68,7 @@ import {
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
+	isReviewFrequency,
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentCompletionMessage,
@@ -1378,6 +1379,7 @@ interface AppState {
 	recentModels: WireModel[];
 	reviewAutoFix: boolean;
 	reviewAutoFixRounds: number;
+	reviewFrequency: AppConfig["reviewFrequency"];
 	agentReviewEnabled: boolean;
 	repeatHints: boolean;
 	disabledExtensions: string[];
@@ -1894,6 +1896,9 @@ function configPatch(config: AppConfig) {
 		reviewAutoFixRounds: isReviewAutoFixRounds(config.reviewAutoFixRounds)
 			? config.reviewAutoFixRounds
 			: DEFAULT_CONFIG.reviewAutoFixRounds,
+		reviewFrequency: isReviewFrequency(config.reviewFrequency)
+			? config.reviewFrequency
+			: DEFAULT_CONFIG.reviewFrequency,
 		agentReviewEnabled: config.agentReviewEnabled ?? DEFAULT_CONFIG.agentReviewEnabled,
 		repeatHints: config.repeatHints ?? DEFAULT_CONFIG.repeatHints,
 		disabledExtensions: Array.isArray(config.disabledExtensions)
@@ -2933,6 +2938,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	recentModels: DEFAULT_CONFIG.recentModels,
 	reviewAutoFix: DEFAULT_CONFIG.reviewAutoFix,
 	reviewAutoFixRounds: DEFAULT_CONFIG.reviewAutoFixRounds,
+	reviewFrequency: DEFAULT_CONFIG.reviewFrequency,
 	agentReviewEnabled: DEFAULT_CONFIG.agentReviewEnabled,
 	repeatHints: DEFAULT_CONFIG.repeatHints,
 	disabledExtensions: DEFAULT_CONFIG.disabledExtensions,

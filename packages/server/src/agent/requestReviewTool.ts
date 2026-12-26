@@ -10,17 +10,26 @@ export const RequestReviewSchema = Type.Object({
 	}),
 });
 
-const DESCRIPTION = `Request an independent review of a completed plan step's change set — the commits or file changes the host attached to that step. Spawns a review subagent that inspects the step's commits/files and returns a structured verdict — "approve" or "request_changes" with inline findings. Call this right after you mark a step done when that step changed files; a step that changed none (running checks, opening a PR, replying to a comment) has no change set, and the tool refuses it. Then do exactly what the tool result's next action says — it encodes the current review policy: it may tell you to fix the findings and request_review again, or to stop and report them to the user. The reviewer is read-only; it never edits your files.`;
+const DESCRIPTION = "Request an independent read-only review at the configured plan boundary. Pass the last completed step id. Follow the returned action.";
 
-const PROMPT_GUIDELINES = [
-	"After you mark a plan step done that changed files, call request_review with that step's id: an independent review subagent inspects its change set and returns a verdict.",
-	"Skip request_review for a step that changed no files — running checks, opening a PR, replying to a comment: it has no change set, so there is nothing to review and the tool refuses it.",
-	"Then follow the next action stated in the tool result verbatim — it encodes the configured review policy. When it says to fix, do so immediately and autonomously (set the step back to in_progress, apply every fix, mark done, re-review) — never ask the user for permission or report findings when the result tells you to fix. When it says to stop and report, do that instead.",
-	"This is how plan steps get reviewed — the user does not trigger review manually.",
-];
+let frequency: () => string = () => "step";
+
+export function setReviewFrequencyResolver(resolve: () => string) {
+	frequency = resolve;
+}
+
+function guidelines() {
+	const mode = frequency();
+	const timing = mode === "plan"
+		? "Call request_review ONCE after all plan steps are done, even if the last step changed no files."
+		: mode === "group"
+			? "Call request_review ONCE after all steps in a group are done, even if the last step changed no files. Review each ungrouped changed step separately."
+			: "After marking a step done, call request_review if it changed files.";
+	return [timing, "Follow the returned review action. A deferred review means continue the plan without waiting or retrying until the boundary."];
+}
 
 export interface RequestReviewOutcome {
-	result: PlanReviewResult;
+	result?: PlanReviewResult;
 	/** The worker-facing text the tool returns — composed host-side so it can honor reviewAutoFix. */
 	text: string;
 }
@@ -43,13 +52,13 @@ export function setRequestReviewHandler(fn: RequestReviewHandler | null): void {
 
 export function createRequestReviewTool(): ToolDefinition<
 	typeof RequestReviewSchema,
-	PlanReviewResult
+	PlanReviewResult | undefined
 > {
 	return {
 		name: REQUEST_REVIEW_TOOL_NAME,
 		label: "Request Review",
 		description: DESCRIPTION,
-		promptGuidelines: PROMPT_GUIDELINES,
+		promptGuidelines: guidelines(),
 		parameters: RequestReviewSchema,
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			const { itemId } = params;
