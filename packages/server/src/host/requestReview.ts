@@ -30,9 +30,9 @@ import {
 } from "../reviews";
 import { getConfig } from "../settings";
 import {
-	hasPendingFix,
 	approveTodoReview,
 	cancelTodoReview,
+	hasPendingFix,
 	listTodos,
 	recordAgentChangesRequested,
 	renderFixPackage,

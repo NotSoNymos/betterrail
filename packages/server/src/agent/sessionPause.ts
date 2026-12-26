@@ -1,5 +1,6 @@
 import { once } from "node:events";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 interface Pausable {
 	modelHold?: EventTarget;
@@ -20,7 +21,10 @@ export function setPaused(session: Pausable, paused: boolean) {
 	if (Boolean(session.modelHold) === paused) return;
 	const path = marker(session);
 	if (paused) {
-		if (path) writeFileSync(path, "", { flag: "wx", mode: 0o600 });
+		if (path) {
+			mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+			writeFileSync(path, "", { flag: "wx", mode: 0o600 });
+		}
 		session.modelHold = new EventTarget();
 	} else {
 		if (path) rmSync(path, { force: true });

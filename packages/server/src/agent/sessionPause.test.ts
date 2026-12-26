@@ -7,7 +7,8 @@ import { restorePause, setPaused, waitForResume } from "./sessionPause";
 test("pause blocks new tools, is idempotent and restores across session recreation", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pause-"));
 	try {
-		const session = () => ({ sessionManager: { getSessionFile: () => join(dir, "test.jsonl") } });
+		const file = join(dir, "new", "test.jsonl");
+		const session = () => ({ sessionManager: { getSessionFile: () => file } });
 		const first = session();
 		setPaused(first, true);
 		setPaused(first, true);
