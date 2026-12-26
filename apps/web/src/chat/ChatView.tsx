@@ -954,7 +954,7 @@ export default function ChatView({
 			onTogglePause={() => {
 				const runId = useAppStore.getState().sessions[sessionId]?.hostState?.runId ?? null;
 				void getTransport()
-					.request("session.toggleModelPause", { sessionId, runId })
+					.request("session.toggleModelPause", { sessionId, runId, paused: !modelPaused })
 					.catch((err) => toast.error(errorText(err), translate("chat.composer.pauseFailed")));
 			}}
 			onAbort={onAbort}

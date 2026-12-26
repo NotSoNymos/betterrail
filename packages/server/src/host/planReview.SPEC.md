@@ -91,14 +91,15 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `sessionId` so only that plan's view toasts (not every plan in the workspace); split views of one session
   dedupe on the toast body. The awaited tool path needs no publish: it rejects to the worker. Pinned by the
   post-ack failure test in `planReview.test.ts`.
-- **The round cap is configured, the counter is factual.** `autoCycles` counts fix rounds delivered
-  (`AUTO_CYCLES_TERMINAL`, -1, once the human decides); `recordVerdict` grants another round while
-  `reviewAutoFix` is on, the item is not terminal, and `spent < reviewAutoFixRounds` (default 3, read at
-  verdict time). A terminal item stays terminal when the limit is later raised; a round already delivered
-  still gets its re-review when the limit is lowered.
+- **Review frequency.** The tool waits for the configured boundary. Group and plan reviews claim
+  every changed step, run one reviewer over their combined packages, check all open findings and
+  advance each watermark on approval. The first changed step owns the fix budget and the findings.
+  Manual mode hides the tool. Explicit buttons retain their per-item behavior.
+- **The round cap is read at verdict time.** Retain counts when disabled or capped. Negative legacy
+  counters start at zero. The delivery token, independent of the count, drives automatic retries.
 - **`autoCycles` must match what actually happened.** The optimistic `spent + 1` stands only when the worker
   really accepted the fix request; a dropped fix (even after `ackSend`), a rejected send or any preparation step
-  (snapshot/package/mark) failing, or a refused fix latch records `AUTO_CYCLES_TERMINAL`, always after
+  (snapshot/package/mark) failing, or a refused fix latch retains the previous count after
   rolling the marked findings back to `draft`. Late drops terminate only their own round, never a
   subsequent review, and retain the verdict and original watermark. `deliverFixToWorker` wraps prepare+send in one catch precisely
   so a preparation failure cannot slip out as a throw and leave the optimistic round standing. Recording a

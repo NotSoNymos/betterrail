@@ -1585,7 +1585,7 @@ const handlers: WsHandlers = {
 	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
 	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),
 	"session.toggleModelPause": (p) => {
-		toggleModelPause(p.sessionId, p.runId);
+		toggleModelPause(p.sessionId, p.runId, p.paused);
 		return { ok: true };
 	},
 	"session.abort": async (p) => {

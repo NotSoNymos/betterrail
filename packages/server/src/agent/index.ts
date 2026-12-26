@@ -141,6 +141,7 @@ export {
 	type RequestReviewHandler,
 	requestReviewExtension,
 	setRequestReviewHandler,
+	setReviewFrequencyResolver,
 } from "./requestReviewTool";
 export { isHostResourceId, isPiSessionId } from "./resourceIdentity";
 export {

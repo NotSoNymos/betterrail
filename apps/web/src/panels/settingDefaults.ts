@@ -33,6 +33,7 @@ export type ValueConfigKey = Extract<
 	| "voiceInputEnabled"
 	| "reviewAutoFix"
 	| "reviewAutoFixRounds"
+	| "reviewFrequency"
 	| "agentReviewEnabled"
 	| "repeatHints"
 	| "subagentsEnabled"

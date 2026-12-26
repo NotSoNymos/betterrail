@@ -17,6 +17,7 @@ import {
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
@@ -94,6 +95,13 @@ export const SETTING = {
 		label: "settings.models.agentReview",
 		description: "settings.models.agentReviewDescription",
 		requiresProtocolVersion: AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
+	},
+	reviewFrequency: {
+		id: "review-frequency",
+		section: SettingsSection.Models,
+		label: "settings.models.frequency",
+		description: "settings.models.frequencyDescription",
+		requiresProtocolVersion: REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	},
 	autoFix: {
 		id: "auto-fix",

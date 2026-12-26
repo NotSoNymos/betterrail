@@ -6451,8 +6451,8 @@ test.each(["resume", "stop"])(
 			expect(getSessionState(sessionId).modelPaused).toBeUndefined();
 			toggle();
 			finish.resolve();
-			for (let i = 0; i < 200 && !seen(sessionId).includes("PAUSE_PROBE"); i++) await Bun.sleep(5);
-			expect(seen(sessionId)).toContain("PAUSE_PROBE");
+			await Bun.sleep(50);
+			expect(seen(sessionId)).not.toContain("PAUSE_PROBE");
 			await promptSession(other.sessionId, "other");
 			expect(seen(other.sessionId)).toContain("OTHER_DONE");
 			for (let i = 0; i < 5; i++) {
@@ -6470,6 +6470,7 @@ test.each(["resume", "stop"])(
 			else await abortSession(sessionId, true);
 			await turn;
 			expect(calls).toBe(action === "resume" ? 1 : 0);
+			expect(seen(sessionId).includes("PAUSE_PROBE")).toBe(action === "resume");
 			expect(getSessionState(sessionId).modelPaused).toBeUndefined();
 			expect(getSessionState(sessionId).runId).toBe(runId);
 			expect((seen(sessionId).match(/"type":"agent_start"/g) ?? []).length).toBe(1);

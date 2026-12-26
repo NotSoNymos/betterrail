@@ -1,14 +1,20 @@
 # ThinkRail
 
-## BetterRail R6
+## BetterRail R7
 
-Based on JetBrains/thinkrail 5727abb (Pi 1.11.0). Finish active work, stop the R5 engine,
-then launch `betterrail --live .` once. The resident engine must be replaced for this update.
+After active turns finish, stop the resident engine and start the new binary with
+`betterrail --live .`. Reconnecting to an R6 host retains its old behavior.
 
-During a run, select Pause beside Stop to hold the next model request. Select Play to
-continue the same run. In-flight requests and tools can finish. Other sessions, delegated
-agents and background jobs run independently. Stop still cancels the run. The hold survives
-browser reconnects while the engine stays alive. It expires on settlement or engine exit.
+In Settings → Models → Review, enable agent review and choose each step (default), completed
+group, completed plan, or manual only. Ungrouped tasks are independent in group mode.
+The reviewer gets one package containing all changed steps in the completed scope.
+The first changed step tracks fixes. Explicit review buttons still target individual steps.
+Raising the round limit applies on the next verdict. Old -1 counters restart at zero because
+the previous version did not preserve the delivered count.
+
+Pause beside Stop holds new tool calls and model requests for this chat. Play releases the
+same live turn. The pause marker survives restart, but a terminated process cannot restore
+an in-flight turn. Active operations, delegated agents and background jobs can finish.
 
 ## BetterRail R5
 

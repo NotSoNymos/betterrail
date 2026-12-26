@@ -18,6 +18,7 @@ import {
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
+	isReviewFrequency,
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
@@ -71,6 +72,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	reviewEffort: true,
 	reviewAutoFix: true,
 	reviewAutoFixRounds: true,
+	reviewFrequency: true,
 	agentReviewEnabled: true,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: true,
@@ -241,6 +243,12 @@ export function getConfig(): AppConfig {
 export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	assertUpdateShape(partial);
 	const runtimeUpdate: RuntimeAppConfigUpdate = { ...partial };
+	if (
+		runtimeUpdate.reviewFrequency !== undefined &&
+		!isReviewFrequency(runtimeUpdate.reviewFrequency)
+	) {
+		throw new Error("Invalid review frequency");
+	}
 	delete runtimeUpdate.chatMessageOrder;
 	delete runtimeUpdate.layout;
 	for (const [name, value] of [

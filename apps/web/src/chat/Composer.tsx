@@ -1013,6 +1013,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					: !collapsed && "border-border-muted border-t",
 			)}
 		>
+			{modelPaused ? (
+				<div
+					role="status"
+					data-testid="chat-pause-status"
+					className="flex items-center gap-4 bg-control-bg-selected px-8 py-4 text-text-default tr-text-ui"
+				>
+					<RiPauseFill aria-hidden="true" />
+					{t("chat.composer.paused")}
+				</div>
+			) : null}
 			{collapsed ? null : prMenuOpen && pullRequests ? (
 				<PullRequestCompletionMenu
 					completion={pullRequests}
@@ -1365,7 +1375,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								className={cn(collapsed && "@max-xs:hidden")}
 							/>
 						</span>
-						{isStreaming && modelPaused !== undefined && onTogglePause ? (
+						{(isStreaming || modelPaused) && modelPaused !== undefined && onTogglePause ? (
 							<IconButton
 								icon={modelPaused ? RiPlayFill : RiPauseFill}
 								data-testid="chat-pause"

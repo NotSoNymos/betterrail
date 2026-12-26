@@ -12,6 +12,7 @@ import {
 	runReviewSubagent,
 	sendReviewFixToSession,
 	setRequestReviewHandler,
+	setReviewFrequencyResolver,
 } from "../agent";
 import type { AdditionalAnalyticsCapture } from "../analytics";
 import { logger } from "../log";
@@ -29,9 +30,9 @@ import {
 } from "../reviews";
 import { getConfig } from "../settings";
 import {
-	AUTO_CYCLES_TERMINAL,
 	approveTodoReview,
 	cancelTodoReview,
+	hasPendingFix,
 	listTodos,
 	recordAgentChangesRequested,
 	renderFixPackage,
@@ -57,6 +58,7 @@ import {
 } from "./productAnalytics";
 import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from "./reviewerRole";
 import { withReviewLock } from "./reviewLock";
+import { reviewBudget, reviewScope } from "./reviewScope";
 import { runObservation } from "./runAnalytics";
 import {
 	claimItemFix,
@@ -147,7 +149,7 @@ export function parseVerdict(
 export type VerdictOutcome =
 	| { kind: "approved" }
 	| { kind: "approve-blocked"; openFindings: number }
-	| { kind: "changes"; canAutoFix: boolean; findings?: ReviewFixComment[] };
+	| { kind: "changes"; canAutoFix: boolean; reason?: string; findings?: ReviewFixComment[] };
 
 export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): string {
 	const list = outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
@@ -177,7 +179,7 @@ export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): 
 	const head = `Review verdict: REQUEST_CHANGES — step "${result.itemTitle}".`;
 	const next = outcome.canAutoFix
 		? "Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply the fixes, mark it done, then call request_review again."
-		: "The automatic fix rounds are spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
+		: `${outcome.reason ?? "The automatic fix rounds are spent or auto-fix is off"}: do NOT fix now. Report these findings to the user and wait for their direction.`;
 	return `${head} ${next}${rationale}${findings}`;
 }
 
@@ -267,8 +269,8 @@ async function unfileFindings(
  * Review send can mark the just-filed drafts `sent` in a gap and leave the worker a generic request with
  * no canonical ids (which would strand a later approve). Failure semantics split on whether filing
  * completed: a *filing* failure throws (nothing recorded yet, so the caller cancels the review — and
- * `fileFindings` already compensated its partial persist); any *post-filing* failure records
- * AUTO_CYCLES_TERMINAL to end the automatic rounds, rolls any marked findings to draft, and returns the terminal outcome.
+ * `fileFindings` already compensated its partial persist); any *post-filing* failure refunds
+ * the undelivered round, rolls any marked findings to draft, and returns the terminal outcome.
  * The caller must not have recorded the round before calling this. See host/SPEC.md and planReview.SPEC.md. */
 async function deliverFixToWorker(
 	params: ReviewParams,
@@ -354,6 +356,7 @@ async function recordVerdict(
 	result: PlanReviewResult,
 	reviewedSha: string,
 	deliverFix: boolean,
+	members: ReviewParams[] = [params],
 ): Promise<VerdictOutcome> {
 	const capture = additionalCapture();
 	const decided = (verdict: "approved" | "changes_requested") =>
@@ -375,9 +378,9 @@ async function recordVerdict(
 	};
 	if (result.verdict === "approve") {
 		return withReviewLock(params.workspaceId, async () => {
-			const open = await itemOpenFindings(params);
+			const open = (await Promise.all(members.map(itemOpenFindings))).flat();
 			if (open.length === 0) {
-				approveTodoReview(params, "agent");
+				for (const member of members) approveTodoReview(member, "agent");
 				await recordGuide();
 				decided("approved");
 				return { kind: "approved" };
@@ -393,17 +396,20 @@ async function recordVerdict(
 		});
 	}
 	decided("changes_requested");
-	const spent = todoReviewAutoCycles(params) ?? 0;
 	const { reviewAutoFix, reviewAutoFixRounds } = getConfig();
-	const canAutoFix =
-		reviewAutoFix !== false && spent !== AUTO_CYCLES_TERMINAL && spent < reviewAutoFixRounds;
+	const { spent, canAutoFix } = reviewBudget(
+		todoReviewAutoCycles(params),
+		reviewAutoFix !== false,
+		reviewAutoFixRounds,
+	);
 	const round = spent + 1;
 	const note = result.summary || DEFAULT_FIX_NOTE;
-	const record = (autoCycles: number) =>
+	const record = (autoCycles: number, delivered = true) =>
 		recordAgentChangesRequested({
 			...params,
 			...(result.summary ? { note: result.summary } : {}),
 			autoCycles,
+			delivered,
 		});
 	if (!canAutoFix) {
 		// Auto-fix off / rounds spent: file + record under the lock so a concurrent send can't mark one
@@ -412,7 +418,7 @@ async function recordVerdict(
 		const findings = await withReviewLock(params.workspaceId, async () => {
 			const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 			try {
-				record(AUTO_CYCLES_TERMINAL);
+				record(spent, false);
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -420,7 +426,11 @@ async function recordVerdict(
 			await recordGuide();
 			return filed;
 		});
-		return { kind: "changes", canAutoFix: false, findings };
+		const reason =
+			reviewAutoFix === false
+				? "Automatic fixing is disabled"
+				: `Automatic fix limit reached (${spent}/${reviewAutoFixRounds})`;
+		return { kind: "changes", canAutoFix: false, findings, reason };
 	}
 	if (!deliverFix) {
 		// Tool path: file the findings, mark them sent to the worker, and record the round as one locked
@@ -456,7 +466,7 @@ async function recordVerdict(
 	// Button path: when we win the fix claim, deliverFixToWorker files + records + marks-sent + sends as
 	// one transaction (see its doc) so an interleaved Review send can't strand the findings; it records
 	// the round itself. If we lost the claim (another fix is in flight) we only file the findings for the
-	// user, under the lock, and record the terminal mark here. See planReview.SPEC.md.
+	// user, under the lock, and retain the spent count here. See planReview.SPEC.md.
 	if (claimItemFix(params.sessionId, params.id))
 		return deliverFixToWorker(
 			params,
@@ -471,7 +481,7 @@ async function recordVerdict(
 	const findings = await withReviewLock(params.workspaceId, async () => {
 		const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 		try {
-			record(AUTO_CYCLES_TERMINAL);
+			record(spent, false);
 		} catch (err) {
 			await unfileFindings(params, filed, false);
 			throw err;
@@ -524,9 +534,59 @@ async function handleRequestReview(
 	itemId: string,
 	signal: AbortSignal | undefined,
 	runSubagent: ReviewRunner,
-): Promise<{ result: PlanReviewResult; text: string }> {
+): Promise<{ result?: PlanReviewResult; text: string }> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
+	const mode = getConfig().reviewFrequency;
+	if (mode !== "step") {
+		if (mode === "manual")
+			return { text: "Reviews are manual. Continue without calling request_review." };
+		const scope = reviewScope(await listTodos({ workspaceId, sessionId }), itemId, mode);
+		if (scope.wait !== undefined) return { text: scope.wait };
+		const members = scope.members.map(({ id }) => ({ workspaceId, sessionId, id }));
+		const primary = members[0];
+		if (!primary) return { text: "No changes to review." };
+		const claimed: ReviewParams[] = [];
+		const started: ReviewParams[] = [];
+		try {
+			for (const member of members) {
+				if (!claimItemReview(sessionId, member.id)) {
+					return { text: "Review already running. Do not start a duplicate." };
+				}
+				claimed.push(member);
+			}
+			return await onPlanChain(workspaceId, sessionId, async () => {
+				signal?.throwIfAborted();
+				const snapshots = members.map((member) => {
+					const snapshot = startTodoReview(member);
+					started.push(member);
+					return snapshot;
+				});
+				const pkg = [
+					"Review the combined effect of all steps below as one change set. Inspect every listed commit and path, including interactions across steps. Return one verdict.",
+					...snapshots.map((s) => s.pkg),
+				].join("\n\n");
+				const sha = snapshots[0]?.reviewedSha ?? "";
+				const result = await runReview(primary, pkg, sha, scope.title, signal, runSubagent);
+				const outcome = await recordVerdict(primary, result, sha, false, members);
+				const findings =
+					outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
+				const blocked =
+					outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
+				return {
+					result: { ...result, findings, ...blocked },
+					text: `Combined review of ${members.map((m) => m.id).join(", ")}. Use ${primary.id} for fixes. ${composeText(result, outcome)}`,
+				};
+			});
+		} finally {
+			try {
+				for (const member of started) cancelTodoReview(member);
+			} finally {
+				for (const member of claimed) releaseItemReview(sessionId, member.id);
+				await publishReview(workspaceId).catch(() => {});
+			}
+		}
+	}
 	if (!claimItemReview(sessionId, itemId)) throw new Error("This step is already being reviewed.");
 	const params = { workspaceId, sessionId, id: itemId };
 	try {
@@ -589,7 +649,7 @@ export function startPlanReview(
 }
 
 /** After a fix lands (the worker re-marks the step done), re-review exactly the items whose automatic fix
- * round was delivered and not yet re-reviewed (`autoCycles` > 0; terminal is negative) — see host/SPEC.md ("auto re-review") for why `unreviewed` counts as a fresh delta.
+ * round was delivered and not yet re-reviewed (an outstanding delivery token) — see host/SPEC.md ("auto re-review") for why `unreviewed` counts as a fresh delta.
  * Eligible items are enqueued onto the plan's serial chain even while another review runs; the per-item
  * claim dedupes, so a fix landing mid-review is not dropped. */
 export async function maybeAutoReReview(
@@ -598,12 +658,13 @@ export async function maybeAutoReReview(
 	runSubagent: ReviewRunner = runReviewSubagent,
 ): Promise<void> {
 	try {
+		if (getConfig().reviewFrequency !== "step") return;
 		const plan = await listTodos({ workspaceId, sessionId });
 		const items = [...plan.todos, ...plan.groups.flatMap((g) => g.todos)];
 		for (const item of items) {
 			const r = item.review;
 			if (r?.reviewing || item.status !== "done") continue;
-			if ((todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) ?? 0) <= 0) continue;
+			if (!hasPendingFix({ workspaceId, sessionId, id: item.id })) continue;
 			const freshCommitDelta =
 				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
 			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
@@ -615,6 +676,7 @@ export async function maybeAutoReReview(
 }
 
 export function installRequestReviewSeam(runSubagent: ReviewRunner = runReviewSubagent): void {
+	setReviewFrequencyResolver(() => getConfig().reviewFrequency);
 	setRequestReviewHandler((sessionId, itemId, signal) =>
 		handleRequestReview(sessionId, itemId, signal, runSubagent),
 	);

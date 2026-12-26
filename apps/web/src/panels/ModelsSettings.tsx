@@ -1,9 +1,11 @@
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	type AppConfigUpdate,
+	isReviewFrequency,
 	type ModelDefault,
 	REVIEW_AUTO_FIX_ROUNDS,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	type ThinkingLevel,
 	type WireModel,
 } from "@thinkrail/contracts";
@@ -15,6 +17,7 @@ import { type DefaultPairOption, ModelEffortPicker } from "@/chat/ModelEffortPic
 import { useModelCatalog } from "@/chat/useModelCatalog";
 import { useModelPreferences } from "@/chat/useModelPreferences";
 import {
+	SettingsChoice,
 	SettingsGroup,
 	SettingsNumberField,
 	SettingsPage,
@@ -116,6 +119,8 @@ export function ModelsSettings() {
 	const preferences = useModelPreferences(visibleModels);
 	const customEndpoints = useCustomEndpoints();
 	const chat = useDefaultPair(allModels);
+	const frequency = useAppStore((s) => s.reviewFrequency);
+	const frequencyReset = useConfigReset("reviewFrequency", "settings.models.frequencyFailed");
 	const agentReviewReset = useConfigReset(
 		"agentReviewEnabled",
 		"settings.models.agentReviewFailed",
@@ -243,6 +248,38 @@ export function ModelsSettings() {
 							/>
 						}
 						reset={agentReviewReset}
+					/>
+				) : null}
+				{protocolVersion !== null && protocolVersion >= REVIEW_FREQUENCY_PROTOCOL_VERSION ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.reviewFrequency)}
+						reset={frequencyReset}
+						control={
+							<SettingsChoice
+								label={t("settings.models.frequency")}
+								options={[
+									{ id: "step", label: t("settings.models.frequencyStep"), testId: "review-step" },
+									{
+										id: "group",
+										label: t("settings.models.frequencyGroup"),
+										testId: "review-group",
+									},
+									{ id: "plan", label: t("settings.models.frequencyPlan"), testId: "review-plan" },
+									{
+										id: "manual",
+										label: t("settings.models.frequencyManual"),
+										testId: "review-manual",
+									},
+								]}
+								value={frequency}
+								cost="cheap"
+								onSelect={(reviewFrequency) => {
+									if (isReviewFrequency(reviewFrequency)) {
+										void saveSettings({ reviewFrequency }, t("settings.models.frequencyFailed"));
+									}
+								}}
+							/>
+						}
 					/>
 				) : null}
 				<SettingsRow
