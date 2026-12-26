@@ -178,7 +178,7 @@ import {
 	setTerminalTabsPublisher,
 } from "../terminal";
 import { watchUserThemes } from "../themes";
-import { isTodoToolEnd, maybeAttachChangeArtifacts } from "../todos";
+import { isTodoToolEnd, maybeAttachChangeArtifacts, planReadyForReview } from "../todos";
 import { setTurnPublisher, TurnTracker } from "../turns";
 import {
 	ensureWatch,
@@ -976,12 +976,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	});
 
-	setAgentReviewEnabledResolver(
-		(workspaceId) =>
-			!isChatWorkspaceId(workspaceId) &&
-			getConfig().agentReviewEnabled !== false &&
-			getConfig().reviewFrequency !== "manual",
-	);
+	setAgentReviewEnabledResolver((workspaceId, sessionId) => {
+		const { agentReviewEnabled, reviewFrequency } = getConfig();
+		if (isChatWorkspaceId(workspaceId) || !agentReviewEnabled || reviewFrequency === "manual") {
+			return false;
+		}
+		return reviewFrequency !== "plan" || planReadyForReview(workspaceId, sessionId);
+	});
 	setSpecsEnabledResolver((workspaceId) => !isChatWorkspaceId(workspaceId));
 
 	setDisabledExtensionsResolver(() => new Set(getConfig().disabledExtensions));

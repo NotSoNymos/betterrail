@@ -188,6 +188,20 @@ export async function listTodos(params: {
 	return wire;
 }
 
+export function planReadyForReview(workspaceId: string, sessionId: string): boolean {
+	const plan = storeFor(workspaceId, sessionId).read();
+	const items = flatItems(plan);
+	if (!items.length || items.some((item) => item.status !== "done")) return false;
+	const changed = items.filter(isReviewable);
+	// The last step's change set may still be attaching. The handler waits for reconciliation.
+	if (!changed.length) return true;
+	const records = readReviewRecords(getWorkspace(workspaceId).worktreePath, sessionId);
+	return changed.some((item) => {
+		const review = reviewInfo(item, records[item.id]);
+		return review?.state !== "reviewed" || Boolean(review.unreviewedShas?.length);
+	});
+}
+
 export function countOpenTodos(params: { workspaceId: string; sessionId: string }): number {
 	return openTodoCount(storeFor(params.workspaceId, params.sessionId).read());
 }

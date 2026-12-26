@@ -1,9 +1,12 @@
 # ThinkRail
 
-## BetterRail R7
+## BetterRail R7.1
 
 After active turns finish, stop the resident engine and start the new binary with
-`betterrail --live .`. Reconnecting to an R6 host retains its old behavior.
+`betterrail --live .`. Reconnecting to an older host retains its old behavior.
+
+In completed-plan mode the worker receives `request_review` only when the nonempty plan
+is complete. Reopening a step removes the tool until the plan is complete again.
 
 In Settings → Models → Review, enable agent review and choose each step (default), completed
 group, completed plan, or manual only. Ungrouped tasks are independent in group mode.

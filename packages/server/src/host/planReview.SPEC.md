@@ -91,6 +91,9 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `sessionId` so only that plan's view toasts (not every plan in the workspace); split views of one session
   dedupe on the toast body. The awaited tool path needs no publish: it rejects to the worker. Pinned by the
   post-ack failure test in `planReview.test.ts`.
+- **Plan tool visibility.** In plan mode the worker receives the review tool only for a nonempty
+  completed plan. Re-evaluate visibility after TODO mutations and verdicts before Pi constructs the
+  next request. Keep the handler check for stale requests and simultaneous plan edits.
 - **Review frequency.** The tool waits for the configured boundary. Group and plan reviews claim
   every changed step, run one reviewer over their combined packages, check all open findings and
   advance each watermark on approval. The first changed step owns the fix budget and the findings.

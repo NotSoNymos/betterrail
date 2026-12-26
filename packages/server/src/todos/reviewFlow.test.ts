@@ -17,6 +17,7 @@ import {
 import {
 	approveTodoReview,
 	listTodos,
+	planReadyForReview,
 	removeTodo,
 	renderFixPackage,
 	requestTodoFix,
@@ -479,4 +480,22 @@ test("the path-list fallback drops the review verdict but preserves the spent au
 	)?.review;
 	expect(review?.state).toBe("unreviewed");
 	expect(review?.reviewing).toBeUndefined();
+});
+
+test("plan review visibility follows completion, approval and reopening", () => {
+	const store = new TodoStore(repo, SESSION);
+	const ready = () => planReadyForReview("w1", SESSION);
+	expect(ready()).toBe(false);
+	const { id } = committedItem(store, "implementation", "impl.ts");
+	const last = store.add({ title: "check" });
+	expect(ready()).toBe(false);
+	store.update(last.id, { status: "in_progress" });
+	expect(ready()).toBe(false);
+	store.update(last.id, { status: "done" });
+	expect(ready()).toBe(true);
+	store.update(id, { status: "in_progress" });
+	expect(ready()).toBe(false);
+	store.update(id, { status: "done" });
+	approveTodoReview({ workspaceId: "w1", sessionId: SESSION, id });
+	expect(ready()).toBe(false);
 });

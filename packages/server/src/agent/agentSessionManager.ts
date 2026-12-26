@@ -987,31 +987,30 @@ export function refreshSubagentTools(workspaceId?: string): void {
 // worker's in-session request_review tool live: `setActiveToolsByName` rebuilds the system prompt from
 // only the active tools' guidelines, so toggling the tool off also drops its guidance. The Review button
 // path (startPlanReview) is separate and unaffected.
-let agentReviewEnabledResolver: (workspaceId: string) => boolean = enabledByDefault;
-export function setAgentReviewEnabledResolver(
-	resolver: ((workspaceId: string) => boolean) | null,
-): void {
+type ReviewEnabled = (workspaceId: string, sessionId: string) => boolean;
+let agentReviewEnabledResolver: ReviewEnabled = enabledByDefault;
+export function setAgentReviewEnabledResolver(resolver: ReviewEnabled | null): void {
 	agentReviewEnabledResolver = resolver ?? enabledByDefault;
 }
 
-function agentReviewEnabled(workspaceId: string): boolean {
+function agentReviewEnabled(workspaceId: string, sessionId: string): boolean {
 	try {
-		return agentReviewEnabledResolver(workspaceId);
+		return agentReviewEnabledResolver(workspaceId, sessionId);
 	} catch {
 		return false;
 	}
 }
 
 function applyReviewTool(entry: Entry): void {
-	const withoutReview = entry.session
-		.getActiveToolNames()
-		.filter((name) => name !== REQUEST_REVIEW_TOOL_NAME);
-	entry.session.setActiveToolsByName(
-		agentReviewEnabled(entry.workspaceId)
-			? [...withoutReview, REQUEST_REVIEW_TOOL_NAME]
-			: withoutReview,
-	);
 	entry.reviewToolRefreshPending = false;
+	const enabled = agentReviewEnabled(entry.workspaceId, entry.session.sessionId);
+	const active = entry.session.getActiveToolNames();
+	if (active.includes(REQUEST_REVIEW_TOOL_NAME) === enabled) return;
+	entry.session.setActiveToolsByName(
+		enabled
+			? [...active, REQUEST_REVIEW_TOOL_NAME]
+			: active.filter((name) => name !== REQUEST_REVIEW_TOOL_NAME),
+	);
 }
 
 export function refreshAgentReviewTool(workspaceId?: string): void {
@@ -1554,6 +1553,11 @@ async function prepareSessionEntry(
 	});
 	entry.unsubscribe = session.subscribe((event) => {
 		if (event.type === "turn_end") {
+			// Pi snapshots the active tools for the next provider request after turn_end.
+			const planChanged = event.toolResults.some(
+				(r) => r.toolName.startsWith("todo_") || r.toolName === REQUEST_REVIEW_TOOL_NAME,
+			);
+			if (planChanged || entry.reviewToolRefreshPending) applyReviewTool(entry);
 			entry.toolResponseWaiters.persistTurn(event.toolResults);
 			entry.commands.flushCompletions({ atTurnEnd: true });
 			entry.subagents.flushCompletions({ atTurnEnd: true });
