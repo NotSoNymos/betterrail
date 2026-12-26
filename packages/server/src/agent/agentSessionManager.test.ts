@@ -6483,3 +6483,37 @@ test.each(["resume", "stop"])(
 		}
 	},
 );
+
+test("plan review visibility changes between model requests in one run", async () => {
+	const workspaceId = "ws-plan-review-boundary";
+	let ready = false;
+	const states: string[] = [];
+	setAgentReviewEnabledResolver((id) => id !== workspaceId || ready);
+	const { sessionId } = await createSession({
+		cwd: tmpCwd("review-boundary-"),
+		workspaceId,
+		model: toWireModel(fauxA.getModel()),
+	});
+	try {
+		fauxA.setResponses([
+			(context) => {
+				states.push(reviewToolState(context));
+				return fauxAssistantMessage(fauxToolCall("todo_list", {}));
+			},
+			(context) => {
+				states.push(reviewToolState(context));
+				ready = true;
+				return fauxAssistantMessage(fauxToolCall("todo_list", {}));
+			},
+			(context) => {
+				states.push(reviewToolState(context));
+				return fauxAssistantMessage("done");
+			},
+		]);
+		await promptSession(sessionId, "check");
+		expect(states).toEqual(["REVIEW_OFF", "REVIEW_OFF", "REVIEW_ON"]);
+	} finally {
+		setAgentReviewEnabledResolver(null);
+		await removeSession(sessionId);
+	}
+});
