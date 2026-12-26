@@ -1,0 +1,35 @@
+name: BetterRail Linux
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  linux:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'betterrail/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build:binary
+      - name: Package Linux x64
+        run: |
+          install -m755 apps/cli/dist/thinkrail betterrail
+          ./betterrail --version
+          tar -czf betterrail-linux-x64.tar.gz betterrail LICENSE
+          sha256sum betterrail-linux-x64.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: betterrail-linux-x64
+          path: betterrail-linux-x64.tar.gz
+          if-no-files-found: error
+      - run: bun test packages/server/src/agent/sessionPause.test.ts packages/server/src/host/reviewScope.test.ts packages/server/src/host/planReview.test.ts
+      - run: bun run --cwd packages/server typecheck
+      - run: bun run --cwd apps/web typecheck

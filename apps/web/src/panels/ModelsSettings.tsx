@@ -17,6 +17,7 @@ import { type DefaultPairOption, ModelEffortPicker } from "@/chat/ModelEffortPic
 import { useModelCatalog } from "@/chat/useModelCatalog";
 import { useModelPreferences } from "@/chat/useModelPreferences";
 import {
+	SettingsChoice,
 	SettingsGroup,
 	SettingsNumberField,
 	SettingsPage,
@@ -254,22 +255,22 @@ export function ModelsSettings() {
 						{...settingProps(t, SETTING.reviewFrequency)}
 						reset={frequencyReset}
 						control={
-							<select
-								className="rounded border border-border-muted bg-container-workspace-bg px-2 py-1 text-sm"
-								aria-label={t("settings.models.frequency")}
+							<SettingsChoice
+								label={t("settings.models.frequency")}
+								options={[
+									{ id: "step", label: t("settings.models.frequencyStep"), testId: "review-step" },
+									{ id: "group", label: t("settings.models.frequencyGroup"), testId: "review-group" },
+									{ id: "plan", label: t("settings.models.frequencyPlan"), testId: "review-plan" },
+									{ id: "manual", label: t("settings.models.frequencyManual"), testId: "review-manual" },
+								]}
 								value={frequency}
-								onChange={(event) => {
-									const reviewFrequency = event.currentTarget.value;
+								cost="cheap"
+								onSelect={(reviewFrequency) => {
 									if (isReviewFrequency(reviewFrequency)) {
 										void saveSettings({ reviewFrequency }, t("settings.models.frequencyFailed"));
 									}
 								}}
-							>
-								<option value="step">{t("settings.models.frequencyStep")}</option>
-								<option value="group">{t("settings.models.frequencyGroup")}</option>
-								<option value="plan">{t("settings.models.frequencyPlan")}</option>
-								<option value="manual">{t("settings.models.frequencyManual")}</option>
-							</select>
+							/>
 						}
 					/>
 				) : null}

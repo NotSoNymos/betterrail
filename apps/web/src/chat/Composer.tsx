@@ -1014,7 +1014,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			)}
 		>
 			{modelPaused ? (
-				<div role="status" data-testid="chat-pause-status" className="flex items-center gap-2 px-3 py-1 text-sm font-medium text-foreground">
+				<div
+					role="status"
+					data-testid="chat-pause-status"
+					className="flex items-center gap-4 bg-control-bg-selected px-8 py-4 text-text-default tr-text-ui"
+				>
 					<RiPauseFill aria-hidden="true" />
 					{t("chat.composer.paused")}
 				</div>

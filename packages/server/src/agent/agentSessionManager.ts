@@ -1,4 +1,3 @@
-import { restorePause, setPaused, waitForResume } from "./sessionPause";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
@@ -158,6 +157,7 @@ import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
+import { restorePause, setPaused, waitForResume } from "./sessionPause";
 import { deriveSessionState, diskStateEntries, liveStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import {
