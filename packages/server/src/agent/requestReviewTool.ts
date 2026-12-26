@@ -10,7 +10,8 @@ export const RequestReviewSchema = Type.Object({
 	}),
 });
 
-const DESCRIPTION = "Request an independent read-only review at the configured plan boundary. Pass the last completed step id. Follow the returned action.";
+const DESCRIPTION =
+	"Request an independent read-only review at the configured plan boundary. Pass the last completed step id. Follow the returned action.";
 
 let frequency: () => string = () => "step";
 
@@ -20,12 +21,16 @@ export function setReviewFrequencyResolver(resolve: () => string) {
 
 function guidelines() {
 	const mode = frequency();
-	const timing = mode === "plan"
-		? "Call request_review ONCE after all plan steps are done, even if the last step changed no files."
-		: mode === "group"
-			? "Call request_review ONCE after all steps in a group are done, even if the last step changed no files. Review each ungrouped changed step separately."
-			: "After marking a step done, call request_review if it changed files.";
-	return [timing, "Follow the returned review action. A deferred review means continue the plan without waiting or retrying until the boundary."];
+	const timing =
+		mode === "plan"
+			? "Call request_review ONCE after all plan steps are done, even if the last step changed no files."
+			: mode === "group"
+				? "Call request_review ONCE after all steps in a group are done, even if the last step changed no files. Review each ungrouped changed step separately."
+				: "After marking a step done, call request_review if it changed files.";
+	return [
+		timing,
+		"Follow the returned review action. A deferred review means continue the plan without waiting or retrying until the boundary.",
+	];
 }
 
 export interface RequestReviewOutcome {

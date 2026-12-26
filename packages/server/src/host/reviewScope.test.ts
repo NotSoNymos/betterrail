@@ -4,7 +4,12 @@ import { reviewBudget, reviewScope } from "./reviewScope";
 
 function step(id: string): TodoItem {
 	return {
-		id, title: id, status: "done", origin: "agent", createdAt: "", updatedAt: "",
+		id,
+		title: id,
+		status: "done",
+		origin: "agent",
+		createdAt: "",
+		updatedAt: "",
 		review: { state: "unreviewed", revision: 1 },
 	};
 }

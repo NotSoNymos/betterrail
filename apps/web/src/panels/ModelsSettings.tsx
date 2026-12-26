@@ -1,11 +1,11 @@
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
-	REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	type AppConfigUpdate,
 	isReviewFrequency,
 	type ModelDefault,
 	REVIEW_AUTO_FIX_ROUNDS,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	REVIEW_FREQUENCY_PROTOCOL_VERSION,
 	type ThinkingLevel,
 	type WireModel,
 } from "@thinkrail/contracts";
@@ -259,9 +259,17 @@ export function ModelsSettings() {
 								label={t("settings.models.frequency")}
 								options={[
 									{ id: "step", label: t("settings.models.frequencyStep"), testId: "review-step" },
-									{ id: "group", label: t("settings.models.frequencyGroup"), testId: "review-group" },
+									{
+										id: "group",
+										label: t("settings.models.frequencyGroup"),
+										testId: "review-group",
+									},
 									{ id: "plan", label: t("settings.models.frequencyPlan"), testId: "review-plan" },
-									{ id: "manual", label: t("settings.models.frequencyManual"), testId: "review-manual" },
+									{
+										id: "manual",
+										label: t("settings.models.frequencyManual"),
+										testId: "review-manual",
+									},
 								]}
 								value={frequency}
 								cost="cheap"

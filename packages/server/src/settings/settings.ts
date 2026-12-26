@@ -243,7 +243,10 @@ export function getConfig(): AppConfig {
 export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	assertUpdateShape(partial);
 	const runtimeUpdate: RuntimeAppConfigUpdate = { ...partial };
-	if (runtimeUpdate.reviewFrequency !== undefined && !isReviewFrequency(runtimeUpdate.reviewFrequency)) {
+	if (
+		runtimeUpdate.reviewFrequency !== undefined &&
+		!isReviewFrequency(runtimeUpdate.reviewFrequency)
+	) {
 		throw new Error("Invalid review frequency");
 	}
 	delete runtimeUpdate.chatMessageOrder;

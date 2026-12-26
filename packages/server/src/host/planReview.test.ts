@@ -1,9 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import {
+	createFauxCore,
+	fauxAssistantMessage,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
 import {
 	type ExtensionToolContext,
 	ModelRuntime,
@@ -19,11 +23,13 @@ import {
 	createSession,
 	disposeAllSessions,
 	followUpSession,
+	getSessionState,
 	promptSession,
 	removeQueuedSession,
 	setRequestReviewHandler,
 	setSessionManagerFactory,
 	setSessionPublisher,
+	toggleModelPause,
 	toWireModel,
 } from "../agent";
 import { createRequestReviewTool } from "../agent/requestReviewTool";
@@ -1460,7 +1466,9 @@ test("plan mode waits, then reviews both steps once and settles both watermarks"
 		expect(pkg).toContain(last);
 		return { childSessionId: "child", status: "completed", finalText: approve };
 	});
-	const ctx = { sessionManager: { getSessionId: () => sessionId } } as unknown as ExtensionToolContext;
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
 	const check = (itemId: string) =>
 		createRequestReviewTool().execute("tc", { itemId }, undefined, undefined, ctx);
 	store.update(first, { status: "done" });
@@ -1473,4 +1481,38 @@ test("plan mode waits, then reviews both steps once and settles both watermarks"
 	for (const id of [first, last]) {
 		expect(todoReviewRecord({ workspaceId: WS, sessionId, id })?.state).toBe("reviewed");
 	}
+});
+
+test("pause during a provider response holds its edit until play in the same turn", async () => {
+	const sessionId = await workerSession();
+	const running = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const path = join(worktree, "a.ts");
+	const read = () => readFileSync(path, "utf8");
+	const before = read();
+	faux.setResponses([
+		async () => {
+			running.resolve();
+			await release.promise;
+			const edits = [{ oldText: "const a = 1;", newText: "const a = 9;" }];
+			const call = fauxToolCall("edit", { path, edits });
+			return fauxAssistantMessage([call], { stopReason: "toolUse" });
+		},
+		fauxAssistantMessage("done"),
+	]);
+	const turn = promptSession(sessionId, "edit a.ts");
+	await running.promise;
+	const runId = getSessionState(sessionId).runId;
+	try {
+		toggleModelPause(sessionId, runId, true);
+		release.resolve();
+		await Bun.sleep(250);
+		expect(getSessionState(sessionId).modelPaused).toBe(true);
+		expect(read()).toBe(before);
+	} finally {
+		release.resolve();
+		toggleModelPause(sessionId, runId, false);
+		await turn;
+	}
+	expect(read()).toContain("const a = 9;");
 });

@@ -156,8 +156,8 @@ import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
 import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
-import { repairDanglingToolCalls } from "./sessionRepair";
 import { restorePause, setPaused, waitForResume } from "./sessionPause";
+import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries, liveStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import {

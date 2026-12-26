@@ -57,8 +57,8 @@ import {
 	captureReviewCommentsSent,
 } from "./productAnalytics";
 import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from "./reviewerRole";
-import { reviewBudget, reviewScope } from "./reviewScope";
 import { withReviewLock } from "./reviewLock";
+import { reviewBudget, reviewScope } from "./reviewScope";
 import { runObservation } from "./runAnalytics";
 import {
 	claimItemFix,
@@ -397,7 +397,11 @@ async function recordVerdict(
 	}
 	decided("changes_requested");
 	const { reviewAutoFix, reviewAutoFixRounds } = getConfig();
-	const { spent, canAutoFix } = reviewBudget(todoReviewAutoCycles(params), reviewAutoFix !== false, reviewAutoFixRounds);
+	const { spent, canAutoFix } = reviewBudget(
+		todoReviewAutoCycles(params),
+		reviewAutoFix !== false,
+		reviewAutoFixRounds,
+	);
 	const round = spent + 1;
 	const note = result.summary || DEFAULT_FIX_NOTE;
 	const record = (autoCycles: number, delivered = true) =>
@@ -422,7 +426,10 @@ async function recordVerdict(
 			await recordGuide();
 			return filed;
 		});
-		const reason = reviewAutoFix === false ? "Automatic fixing is disabled" : `Automatic fix limit reached (${spent}/${reviewAutoFixRounds})`;
+		const reason =
+			reviewAutoFix === false
+				? "Automatic fixing is disabled"
+				: `Automatic fix limit reached (${spent}/${reviewAutoFixRounds})`;
 		return { kind: "changes", canAutoFix: false, findings, reason };
 	}
 	if (!deliverFix) {
@@ -532,7 +539,8 @@ async function handleRequestReview(
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
 	const mode = getConfig().reviewFrequency;
 	if (mode !== "step") {
-		if (mode === "manual") return { text: "Reviews are manual. Continue without calling request_review." };
+		if (mode === "manual")
+			return { text: "Reviews are manual. Continue without calling request_review." };
 		const scope = reviewScope(await listTodos({ workspaceId, sessionId }), itemId, mode);
 		if (scope.wait !== undefined) return { text: scope.wait };
 		const members = scope.members.map(({ id }) => ({ workspaceId, sessionId, id }));
@@ -561,8 +569,10 @@ async function handleRequestReview(
 				const sha = snapshots[0]?.reviewedSha ?? "";
 				const result = await runReview(primary, pkg, sha, scope.title, signal, runSubagent);
 				const outcome = await recordVerdict(primary, result, sha, false, members);
-				const findings = outcome.kind === "changes" ? outcome.findings ?? result.findings : result.findings;
-				const blocked = outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
+				const findings =
+					outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
+				const blocked =
+					outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
 				return {
 					result: { ...result, findings, ...blocked },
 					text: `Combined review of ${members.map((m) => m.id).join(", ")}. Use ${primary.id} for fixes. ${composeText(result, outcome)}`,

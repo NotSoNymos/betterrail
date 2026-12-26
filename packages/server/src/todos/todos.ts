@@ -20,11 +20,11 @@ import { getWorkspace, isChatWorkspace } from "../workspaces";
 import { enqueueTodoMutation, settleChangeArtifacts, unattributedChanges } from "./artifacts";
 import { dropItemBaseline, readBaselines, removeSessionBaselines } from "./baselines";
 import {
-	hasAutoRequest,
 	clearAutoCycles,
 	clearReviewPending,
 	commitReviewTransition,
 	dropReviewRecord,
+	hasAutoRequest,
 	markReviewPending,
 	putReviewRecord,
 	readAutoCycles,
@@ -469,7 +469,13 @@ export function recordAgentChangesRequested(params: {
 	return {
 		item,
 		terminateRound: () =>
-			setAutoCycles(root, params.sessionId, params.id, Math.max(0, params.autoCycles - 1), requestId),
+			setAutoCycles(
+				root,
+				params.sessionId,
+				params.id,
+				Math.max(0, params.autoCycles - 1),
+				requestId,
+			),
 	};
 }
 

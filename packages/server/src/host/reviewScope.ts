@@ -8,7 +8,9 @@ export function reviewScope(plan: TodoPlan, id: string, frequency: ReviewFrequen
 	if (frequency === "manual") return { wait: "Reviews are manual. Continue the plan." } as const;
 	const items = frequency === "plan" ? all : frequency === "group" && group ? group.todos : [item];
 	if (items.some((step) => step.status !== "done")) {
-		return { wait: `Review deferred until the ${frequency} is complete. Continue working, then call request_review once after the last step, even if it changes no files.` } as const;
+		return {
+			wait: `Review deferred until the ${frequency} is complete. Continue working, then call request_review once after the last step, even if it changes no files.`,
+		} as const;
 	}
 	const members = items.filter((step) => step.review);
 	const needsReview = (step: TodoItem) =>
@@ -16,7 +18,7 @@ export function reviewScope(plan: TodoPlan, id: string, frequency: ReviewFrequen
 	if (!members.some(needsReview)) {
 		return { wait: "No outstanding changes to review. Continue the plan." } as const;
 	}
-	const title = frequency === "plan" ? "Plan" : group?.title ?? item.title;
+	const title = frequency === "plan" ? "Plan" : (group?.title ?? item.title);
 	return { title, members } as const;
 }
 

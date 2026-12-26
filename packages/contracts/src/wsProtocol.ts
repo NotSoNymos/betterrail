@@ -1455,7 +1455,10 @@ export interface WsMethodMap {
 		params: { sessionId: string; kind: QueueLane; index: number };
 		result: RemovedQueuedMessage;
 	};
-	"session.toggleModelPause": { params: { sessionId: string; runId: string | null; paused?: boolean }; result: Ack };
+	"session.toggleModelPause": {
+		params: { sessionId: string; runId: string | null; paused?: boolean };
+		result: Ack;
+	};
 	"session.abort": {
 		params: { sessionId: string; restoreQueue?: boolean };
 		result: Ack & { restoredQueue?: SessionQueueContent };
