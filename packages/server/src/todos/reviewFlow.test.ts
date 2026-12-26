@@ -374,16 +374,16 @@ test("recordAgentChangesRequested stores the verdict note + autoCycles (fix roun
 	expect(plan.todos.find((t) => t.id === id)?.review?.reviewing).toBeUndefined();
 });
 
-test("a version-1 sidecar's terminal autoCycles (2) reads as terminal; a mid-cycle 1 stays 1", async () => {
-	const { AUTO_CYCLES_TERMINAL } = await import("./reviews");
+test("legacy counters retain numeric rounds and recover unknown negative counts", async () => {
 	const { todoReviewAutoCycles } = await import("./todos");
 	mkdirSync(join(repo, ".thinkrail/context/todos"), { recursive: true });
 	writeFileSync(
 		join(repo, ".thinkrail/context/todos", `${SESSION}.reviews.json`),
-		JSON.stringify({ version: 1, items: {}, autoCycles: { done: 2, mid: 1 } }),
+		JSON.stringify({ version: 1, items: {}, autoCycles: { done: 2, mid: 1, old: -1 } }),
 	);
 	const ref = (id: string) => ({ workspaceId: "w1", sessionId: SESSION, id });
-	expect(todoReviewAutoCycles(ref("done"))).toBe(AUTO_CYCLES_TERMINAL);
+	expect(todoReviewAutoCycles(ref("done"))).toBe(2);
+	expect(todoReviewAutoCycles(ref("old"))).toBe(0);
 	expect(todoReviewAutoCycles(ref("mid"))).toBe(1);
 });
 

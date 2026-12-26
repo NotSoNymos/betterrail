@@ -26,10 +26,10 @@ function guidelines() {
 			? "Call request_review ONCE after all plan steps are done, even if the last step changed no files."
 			: mode === "group"
 				? "Call request_review ONCE after all steps in a group are done, even if the last step changed no files. Review each ungrouped changed step separately."
-				: "After marking a step done, call request_review if it changed files.";
+				: "After marking a step done, call request_review if it changed files. Skip request_review for a step that changed no files.";
 	return [
 		timing,
-		"Follow the returned review action. A deferred review means continue the plan without waiting or retrying until the boundary.",
+		"Follow the next action in the tool result. A deferred review means continue the plan without waiting or retrying until the boundary.",
 	];
 }
 

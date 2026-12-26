@@ -3630,7 +3630,8 @@ async function waitForAcceptedAnswerGrace(
 export function toggleModelPause(sessionId: string, runId: string | null, paused?: boolean): void {
 	const entry = mustGetEntry(sessionId);
 	const target = paused ?? !entry.session.modelHold;
-	if (target && stateFromEntry(entry).runId !== runId) {
+	if (stateFromEntry(entry).runId !== runId) {
+		if (paused === undefined) return;
 		throw new Error("The active turn changed. Retry Pause.");
 	}
 	setPaused(entry.session, target);

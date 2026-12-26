@@ -31,5 +31,7 @@ jobs:
           path: betterrail-linux-x64.tar.gz
           if-no-files-found: error
       - run: bun test packages/server/src/agent/sessionPause.test.ts packages/server/src/host/reviewScope.test.ts packages/server/src/host/planReview.test.ts
+      - run: bun test packages/server/src/agent/agentSessionManager.test.ts -t "model pause"
+      - run: bun test packages/server/src/agent/requestReviewTool.test.ts packages/server/src/todos/reviewFlow.test.ts packages/server/src/host/changesRequestedClear.test.ts
       - run: bun run --cwd packages/server typecheck
       - run: bun run --cwd apps/web typecheck

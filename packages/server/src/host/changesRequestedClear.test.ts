@@ -13,7 +13,6 @@ import {
 	updateComment,
 } from "../reviews";
 import {
-	AUTO_CYCLES_TERMINAL,
 	readReviewMeta,
 	recordAgentChangesRequested,
 	startTodoReview,
@@ -87,7 +86,8 @@ function flaggedItem(store: TodoStore, title: string, file: string): { id: strin
 		workspaceId: WS,
 		sessionId: SESSION,
 		id: todo.id,
-		autoCycles: AUTO_CYCLES_TERMINAL,
+		autoCycles: 3,
+		delivered: false,
 	});
 	return { id: todo.id, sha: committed.sha };
 }
@@ -111,9 +111,7 @@ test("dropping the verdict keeps an in-flight review's watermark and the auto-cy
 	await clearChangesRequestedIfResolved({ workspaceId: WS, sessionId: SESSION, id });
 	expect(todoReviewRecord({ workspaceId: WS, sessionId: SESSION, id })).toBeUndefined();
 	expect(readReviewMeta(repo, SESSION).pending[id]?.shas).toEqual([sha]);
-	expect(todoReviewAutoCycles({ workspaceId: WS, sessionId: SESSION, id })).toBe(
-		AUTO_CYCLES_TERMINAL,
-	);
+	expect(todoReviewAutoCycles({ workspaceId: WS, sessionId: SESSION, id })).toBe(3);
 });
 
 test("keeps the verdict while a finding remains, drops it once the last one is deleted", async () => {
