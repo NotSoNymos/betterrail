@@ -15,11 +15,11 @@ button{display:block;width:100%;padding:1rem;background:#abd9a1;border:0;border-
 <header>BetterRail / Remote</header>
 <h1>Подключить компьютер</h1>
 <video muted playsinline hidden></video>
-<p id="info">Запустите invite на своём ПК и наведите камеру на QR-код. Видео обрабатывается на устройстве.</p>
+<p id="info">Запустите invite-browser на своём ПК и наведите камеру на QR-код. Видео обрабатывается на устройстве.</p>
 <strong></strong>
-<button>Открыть камеру</button>
+<button type="button">Открыть камеру</button>
 <script src="/jsQR.js"></script>
-<script>
+<script nonce="BR_NONCE">
 const key=location.hash.slice(1)
 history.replaceState(null,'','/')
 const post=(path,headers={})=>fetch(path,{method:'POST',headers:{'X-Key':key,...headers}})
@@ -27,7 +27,7 @@ const button=document.querySelector('button'),video=document.querySelector('vide
 const info=document.querySelector('p'),code=document.querySelector('strong')
 const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true})
 function stop(){
- video.srcObject?.getTracks().forEach(track=>track.stop())
+ video.srcObject?.getTracks().forEach(track=>{track.stop()})
  video.hidden=true
 }
 window.addEventListener('pagehide',stop)
@@ -35,12 +35,14 @@ button.onclick=async()=>{
  button.hidden=true
  try{
   const result=await post('/code')
-  if(!result.ok)throw Error()
+  if(!result.ok)throw new Error()
   const pin=await result.text()
   video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}}})
   video.hidden=false
   await video.play()
-  const size=canvas.width=canvas.height=Math.min(900,video.videoWidth,video.videoHeight)
+  const size=Math.min(900,video.videoWidth,video.videoHeight)
+  canvas.width=size
+  canvas.height=size
   while(video.srcObject.active){
    ctx.drawImage(video,(video.videoWidth-size)/2,(video.videoHeight-size)/2,size,size,0,0,size,size)
    const qr=jsQR(ctx.getImageData(0,0,size,size).data,size,size)
@@ -48,7 +50,7 @@ button.onclick=async()=>{
     stop()
     info.textContent='Для полного доступа введите на ПК этот код. Подтверждайте только своё устройство.'
     code.textContent=pin
-    if(!(await post('/pair',{'X-Invite':qr.data})).ok)throw Error()
+    if(!(await post('/pair',{'X-Invite':qr.data})).ok)throw new Error()
     code.textContent=''
     info.textContent='Устройство подключено. В Termux выполните node remote.mjs open и откройте ссылку.'
     return
