@@ -31,7 +31,7 @@ jobs:
           install -m755 apps/cli/dist/thinkrail betterrail
           ./betterrail --version
           bash deploy/remote/package-linux.sh betterrail LICENSE betterrail-linux-x64.tar.gz
-          (cd deploy/remote && npm ci --ignore-scripts && npm test)
+          (cd deploy/remote && npm ci --ignore-scripts && npm test && bash test-install.sh)
           sha256sum betterrail-linux-x64.tar.gz
       - uses: actions/upload-artifact@v7
         with:
