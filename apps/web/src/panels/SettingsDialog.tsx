@@ -423,6 +423,24 @@ function SettingsFrame({
 				<div className="flex h-38 shrink-0 items-center px-16 pt-12 pb-8">
 					<DialogTitle>{t("settings.dialog.title")}</DialogTitle>
 				</div>
+				{typeof window !== "undefined" &&
+				window.location.protocol === "http:" &&
+				["localhost", "127.0.0.1"].includes(window.location.hostname) ? (
+					<button
+						type="button"
+						aria-pressed={remote}
+						data-testid="settings-remote-access"
+						onClick={() => {
+							stopJump();
+							clearSearch();
+							setRemote(!remote);
+						}}
+						className="mx-8 mb-4 flex h-32 shrink-0 items-center gap-8 rounded-sm px-8 py-6 text-text-muted tr-text-ui hover:bg-control-bg-hovered aria-pressed:bg-primary-subtle aria-pressed:text-primary"
+					>
+						<RiSmartphoneLine aria-hidden className="size-14 shrink-0" />
+						{t("settings.dialog.remoteAccess")}
+					</button>
+				) : null}
 				<SettingsSearchField
 					ref={fieldRef}
 					query={query}
@@ -436,24 +454,6 @@ function SettingsFrame({
 						resetScroll();
 					}}
 				/>
-				{typeof window !== "undefined" &&
-				window.location.protocol === "http:" &&
-				["localhost", "127.0.0.1"].includes(window.location.hostname) ? (
-					<button
-						type="button"
-						aria-pressed={remote}
-						data-testid="settings-remote-access"
-						onClick={() => {
-							stopJump();
-							clearSearch();
-							setRemote(!remote);
-						}}
-						className="mx-8 mb-4 flex shrink-0 items-center gap-8 rounded-sm px-8 py-6 text-text-muted tr-text-ui hover:bg-control-bg-hovered aria-pressed:bg-primary-subtle aria-pressed:text-primary"
-					>
-						<RiSmartphoneLine aria-hidden className="size-14 shrink-0" />
-						{t("settings.dialog.remoteAccess")}
-					</button>
-				) : null}
 				<SettingsTabs
 					ref={navRef}
 					groups={groups}
