@@ -15,7 +15,8 @@ export function AttentionDot({
 			role="img"
 			data-input={input || undefined}
 			title={input ? t("r94.input") : undefined}
-			aria-label={input ? t("r94.input") : t("components.attentionDot.label")}
+			aria-label={t("components.attentionDot.label")}
+			aria-description={input ? t("r94.input") : undefined}
 			className={cn("flex size-20 shrink-0 items-center justify-center", className)}
 		>
 			<span

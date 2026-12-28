@@ -114,3 +114,12 @@ test("working, quiet, missing, and other-workspace sessions do not light a tab",
 		expect(tabButton(html, sessionId)).not.toContain('data-testid="attention-dot"');
 	}
 });
+
+test("input takes priority over unread completion and uses the blue indicator", () => {
+	const input = tabButton(renderWorkbench({ ...finished, needsInput: waiting.needsInput }), "b");
+	expect(input).toContain('aria-description="Waiting for input"');
+	expect(input).toContain("bg-feedback-info");
+	const done = tabButton(renderWorkbench(finished), "b");
+	expect(done).not.toContain('data-input="true"');
+	expect(done).toContain("bg-primary");
+});
