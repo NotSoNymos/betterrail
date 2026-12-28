@@ -30,7 +30,7 @@ plan UX ([[submodule-web-chat]]'s "Chat TODO plan"), modeled on [[module-spec-gr
   `TodoStore` (read-modify-write `.thinkrail/context/todos/<sessionId>.json`). No `@earendil-works/*` imports, so
   the host can value-import `pi-todos/core` to power the plan viewer — reading the plan and writing the
   user's own edits (the `spec/` → `spec.graph` pattern).
-- **`tools/`** — the six `todo_*` custom tools ([[submodule-pi-todos-tools]]), thin wrappers over `core/`.
+- **`tools/`** — the eight `todo_*` custom tools ([[submodule-pi-todos-tools]]), thin wrappers over `core/`.
 - **`skills/todos/SKILL.md`** — the bundled skill: the chat-plan discipline — group = task (one user
   ask, outcome-titled; ordinarily 3–7 substantive, verifiable steps), work tasks strictly in order with one
   step `in_progress` (blocked task = note why, tell the user, move on), and reconcile the user's live edits
@@ -46,6 +46,7 @@ plan UX ([[submodule-web-chat]]'s "Chat TODO plan"), modeled on [[module-spec-gr
 | `todo_add` | Add one item — into a `group`, `after` an existing item, or **loose** (both omitted) — the shared raw-input queue the agent and user both write to. `after` on a loose item is rejected (loose items are promoted into a group, not grown with siblings). |
 | `todo_update` | Change an item's status / title / note / artifacts — how the agent flips `pending → in_progress → done`. Reports auto-demoted (`paused`) items; a `done` flip suggests the group's next open step. |
 | `todo_remove` | Drop an item. |
+| `todo_move` | Transfer grouped steps by ID to a named destination without reconstructing items. |
 | `todo_write` | **Reconcile** the agent's plan from fresh **groups only** — one group per task, steps inside, written once the task is understood enough to plan. Identity-preserving, not a destructive replace: see below. |
 | `todo_plan_summary` | Set/clear the plan-level completion summary (`TodoFile.summary`) — the overall handoff note written when the whole plan is done. |
 

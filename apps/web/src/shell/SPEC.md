@@ -838,3 +838,7 @@ actions do not rely on it: they focus what they revealed themselves. Neither doe
 focused row unmounts: the chat transcript moves focus to its own list container in the row's unmount
 cleanup, before the browser drops it, so recovery sees focus held and the list keeps its cursor
 ([[submodule-web-chat]], *Transcript keyboard model*).
+
+## BetterRail R8
+
+The chat navigator lists open chats across loaded workspaces. Group colors, names, folds and session membership are frontend-local. The layout document still owns tab placement.

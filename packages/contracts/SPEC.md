@@ -1841,3 +1841,7 @@ shell panels need `domain` + `wsProtocol`; the `pi` types + `PiEvent` are the wi
 `session.toggleModelPause` addresses a session and its current runId. The host ignores
 idle or stale targets. The optional `SessionState.modelPaused` flag is present only while
 held. A held run remains running and blocks settlement.
+
+## BetterRail R8
+
+Protocol 151 adds session.intercom for a workspace-bound attached chat and optional loopPaused on SessionState. Older hosts omit the Intercom control.

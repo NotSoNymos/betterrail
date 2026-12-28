@@ -1437,3 +1437,7 @@ with the server. Spec reads share an asynchronous per-root scan. File-list inval
 The `codexAdmission` object on that endpoint exposes engine-wide numeric counts for large
 requests, queued work, wait durations, cancellations, rejections and decode retries.
 The host reads a snapshot through the agent barrel. It never exposes individual requests.
+
+## BetterRail R8
+
+session.intercom reads only attached sessions through the session resource guard. The response omits attachments, working directories and unrelated extension entries.
