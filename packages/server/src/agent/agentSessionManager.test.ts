@@ -6484,10 +6484,8 @@ test.each(["resume", "stop"])(
 	},
 );
 
-test("model pause catches repeated reads before an eighth provider request", async () => {
+test("model pause catches repeated todo_list calls before an eighth provider request", async () => {
 	const cwd = tmpCwd("loop-");
-	const path = join(cwd, "repeated.txt");
-	writeFileSync(path, "UNCHANGED");
 	const { sessionId } = await createSession({
 		cwd,
 		workspaceId: "ws-loop",
@@ -6495,7 +6493,7 @@ test("model pause catches repeated reads before an eighth provider request", asy
 	});
 	let resumed = false;
 	fauxA.setResponses([
-		...Array.from({ length: 7 }, () => () => fauxAssistantMessage(fauxToolCall("read", { path }))),
+		...Array.from({ length: 7 }, () => () => fauxAssistantMessage(fauxToolCall("todo_list", {}))),
 		() => {
 			resumed = true;
 			return fauxAssistantMessage("DONE");
