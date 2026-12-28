@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BetterRail · Remote Access</title>
+<link rel="stylesheet" href="/panel.css">
+<script type="module" src="/panel.js"></script>
+</head>
+<body>
+<header><h1>Удалённый доступ</h1><button id="lock" type="button" hidden>Закрыть</button></header>
+<p id="error" role="alert" hidden></p>
+<form id="login">
+<h2>Вход в Remote Host</h2>
+<p>Код управления выдал установщик на этом ПК. После входа панель доступна 15 минут.</p>
+<label>Код управления<input name="password" type="password" autocomplete="off" required></label>
+<button class="primary" type="submit">Открыть панель</button>
+</form>
+<main hidden>
+<section id="status">
+<div class="row"><strong id="summary"></strong><button id="toggle" type="button"></button></div>
+<p id="target"></p>
+</section>
+<details id="config">
+<summary>Настройка Relay</summary>
+<form id="relay">
+<label>Адрес сервера<input name="url" required placeholder="wss://relay.example.org" maxlength="512"></label>
+<label>Ключ host_token<input name="token" type="password" required autocomplete="off" pattern="[a-f0-9]{64}" placeholder="64 символа hex"></label>
+<p>Используйте только свой сервер. При сохранении текущие соединения закроются. Устройства запомнят прежний адрес, при смене домена потребуется новое сопряжение.</p>
+<button type="submit" class="primary">Сохранить</button>
+</form>
+</details>
+<div class="row"><h2>Устройства</h2><button id="add" type="button" class="primary">Подключить телефон</button></div>
+<form id="permissions" hidden>
+<h2 id="editing">Права устройства</h2>
+<label>Права<select name="role">
+<option value="viewer">Viewer · только чтение</option>
+<option value="operator">Operator · пауза и остановка</option>
+<option value="developer">Developer · управление агентами</option>
+</select></label>
+<p id="warning" hidden>Телефон сможет отправлять промпты без подтверждения на ПК. Агент сохранит свои права на компьютере.</p>
+<label class="choice"><input name="all" type="checkbox">Все проекты, включая будущие</label>
+<div id="projects"></div>
+<div class="actions"><button type="submit" class="primary" id="apply">Создать QR-код</button><button type="button" id="back">Отмена</button></div>
+</form>
+<form id="pairing" hidden>
+<h2 id="phase">Сопряжение</h2>
+<img id="qr" alt="QR-код для BetterRail Mobile" hidden>
+<p id="countdown"></p>
+<label id="challenge" hidden>Код с экрана телефона<input name="code" autocomplete="off" placeholder="xxxx xxxx xxxx" maxlength="16"></label>
+<div class="actions"><button type="submit" id="confirm" class="primary">Подтвердить</button><button type="button" id="cancel">Отмена</button></div>
+</form>
+<div id="devices"></div>
+<p>Отключение доступа сразу разрывает туннели. Уже запущенные задачи продолжат работу на ПК.</p>
+</main>
+</body></html>

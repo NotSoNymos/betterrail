@@ -6,15 +6,15 @@
 
 [Установка](#установка) · [Пауза агента](#если-агент-зациклился) · [Что изменилось](#что-изменилось) · [Переписка агентов](#переписка-агентов) · [Сборка из исходников](#сборка-из-исходников)
 
-## Удалённый доступ · R9.2.1 preview
+## Удалённый доступ · R9.3
 
-Телефон подключается по QR-коду без Termux и системного VPN. Для R9.2.1 используются три репозитория. Движок BetterRail R8.1 менять не требуется.
+В Settings → Remote Access можно подключить телефон по QR-коду, выбрать проекты и права, увидеть активные подключения и отключить доступ одним нажатием. Панель работает локально на Linux. Remote Host запущен под отдельным системным пользователем. В архив входят программа, служба и её зависимости npm.
 
-1. На сервере установите [BetterRail Relay](https://github.com/NotSoNymos/betterrail-relay#readme) из main. Вручную настройте Compose для вашего nginx-proxy и создайте host_token.
-2. На ПК запустите [BetterRail Remote](deploy/remote/README.md) из main от отдельного пользователя. Порт движка оставьте на localhost.
-3. Установите [BetterRail Mobile](https://github.com/NotSoNymos/betterrail-mobile#readme) для Android 10+ или соберите его из main. Выполните `brremote invite developer PROJECT_ID` на ПК и подтвердите код телефона.
+1. Разверните [Relay](https://github.com/NotSoNymos/betterrail-relay#readme) за своим nginx и сохраните host_token на сервере.
+2. Установите [единый архив](#установка) на ПК и сохраните код управления из терминала. Введите его в Settings → Remote Access, затем укажите адрес wss:// и ключ Relay.
+3. Выберите «Подключить телефон», проекты и роль. Отсканируйте QR через [BetterRail Mobile R9.2.1](https://github.com/NotSoNymos/betterrail-mobile#readme) и введите в панели 12 символов с телефона.
 
-По умолчанию доступ ограничен чтением выбранных проектов. Роль developer позволяет отправлять промпты без подтверждения на ПК. Для уже подключённого телефона R9.2 один раз выполните `brremote grant DEVICE_ID developer PROJECT_ID`. При переходе с R9.1 выполните сопряжение заново. Запросы к агенту выполняются с его правами на ПК.
+Роль developer разрешает прямую отправку промптов с полномочиями агента. Подробнее о [правах, обновлении и аварийном отключении](deploy/remote/README.md).
 
 ## Что изменилось
 
@@ -66,16 +66,19 @@
 
 ## Установка
 
-Для Linux x86-64 скачайте артефакт **betterrail-linux-x64** из [успешной сборки R8](https://github.com/NotSoNymos/betterrail/actions/workflows/betterrail-linux.yml). Распакуйте внешний ZIP и в каталоге с архивом выполните команду ниже. Для загрузки артефактов GitHub нужен вход в аккаунт. Если срок хранения истёк, соберите текущий `main` из исходников.
+Для Linux x86-64 с systemd нужны системный Node.js 22.18+ (/usr/bin/node, рекомендуется 24 LTS), OpenSSL, sudo и curl. Дождитесь окончания работы агентов, остановите старый BetterRail и запустите в обычном терминале из каталога с единым архивом R9.3.
 
 ```bash
-mkdir -p ~/.local/opt ~/.local/bin
-tar -xzf betterrail-linux-x64.tar.gz betterrail
-install -m755 betterrail ~/.local/opt/betterrail
-ln -sfn ~/.local/opt/betterrail ~/.local/bin/betterrail
+(
+  set -e
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  tar -xzf betterrail-linux-x64-r9.3.tar.gz -C "$dir"
+  bash "$dir/install-linux.sh"
+)
 ```
 
-Перед обновлением дождитесь окончания работы агентов и остановите старый сервер. В каталоге проекта запустите `~/.local/opt/betterrail --live .`. Если клиент подключится к прежнему серверу, функции нового движка останутся недоступны.
+Установщик проверяет файлы, сохраняет предыдущий бинарник как ~/.local/opt/betterrail.bak и запрашивает sudo для установки службы. Запустите в каталоге проекта `~/.local/opt/betterrail --live --host 127.0.0.1 --port 24242 .`. Не публикуйте порты движка и панели в сети.
 
 ## Большие проекты и длинный контекст
 
@@ -93,7 +96,7 @@ git clone https://github.com/NotSoNymos/betterrail.git
 cd betterrail
 bun install --frozen-lockfile
 bun run build:binary
-apps/cli/dist/thinkrail --live .
+bash deploy/remote/package-linux.sh apps/cli/dist/thinkrail LICENSE betterrail-linux-x64-r9.3.tar.gz
 ```
 
 Имя бинарника после сборки осталось от ThinkRail. Для разработки используйте `bun run dev`, для проверок — `bun run test` и `bun run e2e`.

@@ -1,6 +1,8 @@
 [Unit]
 Description=BetterRail paired remote access
 After=network-online.target
+Requires=betterrail-remote.socket
+After=betterrail-remote.socket
 
 [Service]
 Type=simple
@@ -12,7 +14,7 @@ RuntimeDirectory=betterrail-remote
 RuntimeDirectoryMode=0700
 Environment=BR_HOME=/var/lib/betterrail-remote
 WorkingDirectory=/opt/betterrail-remote
-ExecStart=/usr/bin/node remote.mjs host 24242
+ExecStart=/usr/bin/node remote.mjs panel 24242
 Restart=on-failure
 RestartSec=5
 UMask=0077
