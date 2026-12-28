@@ -1,4 +1,5 @@
 export * from "./chatActions";
+export * from "./chatMute";
 export * from "./idle";
 export * from "./layoutAttention";
 export * from "./mcpState";

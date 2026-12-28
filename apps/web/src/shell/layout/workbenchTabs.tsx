@@ -44,7 +44,14 @@ import {
 	railEntryFrameClass,
 	railTooltipSide,
 } from "./AuxiliaryRail";
-import { ChatGroups, GroupActions, GroupChip, orderChats, tones } from "./chatGroups";
+import {
+	ChatGroups,
+	GroupActions,
+	GroupChip,
+	orderChats,
+	tones,
+	UngroupTarget,
+} from "./chatGroups";
 import {
 	isLayoutUnavailable,
 	type LayoutGroupLocation,
@@ -218,6 +225,12 @@ export const TabStrip = memo(function TabStrip({
 		location.area === "center" ? (clusters?.groups ?? []) : [],
 		selectedId,
 	);
+	const movingChat =
+		draggingTab?.kind === "chat" &&
+		location.area === "center" &&
+		tabs.some((candidate) => candidate.id === draggingTab.id)
+			? draggingTab
+			: null;
 	const visible = rows.filter((row) => !row.hidden);
 	const selectAt = (index: number) => {
 		const tab = visible[index]?.tab;
@@ -259,9 +272,28 @@ export const TabStrip = memo(function TabStrip({
 				>
 					{rows.map(({ tab, index, group, header, count, hidden }) => (
 						<Fragment key={tab.id}>
-							{group && header ? <GroupChip group={group} count={count} /> : null}
+							{group && header ? (
+								<GroupChip
+									group={group}
+									count={count}
+									strip={location.groupId}
+									enabled={!!movingChat}
+									hiddenIds={rows.flatMap((row) =>
+										row.hidden && row.group === group && row.tab.kind === "chat"
+											? [row.tab.sessionId]
+											: [],
+									)}
+								/>
+							) : null}
 							{hidden ? null : (
 								<WorkbenchTab
+									clusterDrop={
+										!!clusters &&
+										!!movingChat &&
+										movingChat.id !== tab.id &&
+										tab.kind === "chat" &&
+										!group?.members.includes(movingChat.sessionId)
+									}
 									tint={group ? tones[group.color]?.[0] : undefined}
 									key={tab.id}
 									tab={tab}
@@ -369,6 +401,9 @@ export const TabStrip = memo(function TabStrip({
 					/>
 				) : null}
 			</div>
+			{movingChat && clusters?.groups.some((g) => g.members.includes(movingChat.sessionId)) ? (
+				<UngroupTarget strip={location.groupId} />
+			) : null}
 			{trailing}
 			{overflowing ? (
 				<Popover open={overflowOpen} onOpenChange={setOverflowOpen}>
@@ -423,6 +458,7 @@ export const TabStrip = memo(function TabStrip({
 TabStrip.displayName = "TabStrip";
 
 export interface WorkbenchTabProps {
+	clusterDrop?: boolean;
 	tint?: string | undefined;
 	tab: LayoutTab;
 	index: number;
@@ -465,6 +501,7 @@ export interface WorkbenchTabProps {
 }
 
 export const WorkbenchTab = memo(function WorkbenchTab({
+	clusterDrop = false,
 	tint,
 	tab,
 	index,
@@ -616,6 +653,16 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 		: index < (findLayoutGroupTabs(document, location)?.length ?? 0) - 1
 			? index + 1
 			: undefined;
+	const { setNodeRef: setClusterRef, isOver: overCluster } = useDroppable({
+		id: tupleKey("chat-center", location.groupId, tab.id),
+		disabled: !clusterDrop,
+		data: {
+			cluster: {
+				strip: location.groupId,
+				sessionId: tab.kind === "chat" ? tab.sessionId : undefined,
+			},
+		},
+	});
 	const acceptsBefore =
 		draggingTab !== null && canInsertDraggedTab(document, draggingTab, location, beforeIndex);
 	const acceptsAfter =
@@ -712,6 +759,12 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 							: "relative flex min-w-96 max-w-192 shrink-0 items-center border-border-default border-r text-text-muted after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:z-10 after:h-[2px] after:rounded-full after:content-[''] has-[[role=tab]:focus-visible]:focus-ring-inset-deep data-[active=true]:bg-control-bg-selected data-[active=true]:text-text-default data-[active=true]:after:bg-primary",
 					)}
 				>
+					<div
+						ref={setClusterRef}
+						aria-hidden="true"
+						data-over={overCluster || undefined}
+						className="pointer-events-none absolute inset-y-0 left-1/4 z-10 w-1/2 rounded-sm data-[over]:bg-primary-subtle data-[over]:ring-2 data-[over]:ring-inset data-[over]:ring-primary"
+					/>
 					<div
 						ref={setBeforeRef}
 						aria-hidden="true"

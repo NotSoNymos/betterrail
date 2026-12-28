@@ -1,6 +1,7 @@
 import {
 	RiGitBranchLine as GitBranch,
 	RiChatNewLine as MessageSquarePlus,
+	RiNotificationOffLine,
 	RiTerminalBoxLine as SquareTerminal,
 } from "@remixicon/react";
 import type { MessageKey } from "@thinkrail/locales";
@@ -37,6 +38,7 @@ import {
 	chatDisplayName,
 	type LayoutAttention,
 	layoutResourceIdentity,
+	useChatMuted,
 } from "../lib";
 import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { DiffPane } from "../panels/DiffPane";
@@ -74,7 +76,7 @@ import {
 	selectLayoutToolShowing,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
-	selectSessionNeedsAttention,
+	selectSessionState,
 	selectUnnamedChatFirstPrompts,
 	selectWorkspaceById,
 	selectWorkspaceNavTick,
@@ -128,10 +130,19 @@ import { WorkspaceChatHistory } from "./WorkspaceChatHistory";
 import { registerTabCommands } from "./workbenchCommands";
 
 function ChatTabAttention({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
-	const needsAttention = useAppStore((state) =>
-		selectSessionNeedsAttention(state, workspaceId, sessionId),
-	);
-	return needsAttention ? <AttentionDot /> : null;
+	const muted = useChatMuted(sessionId);
+	const translate = useT();
+	const signal = useAppStore((state) => {
+		const session = selectSessionState(state, workspaceId, sessionId);
+		return session?.needsInput != null ? "input" : session?.completionUnread ? "done" : null;
+	});
+	if (muted)
+		return (
+			<span title={translate("r94.muted")} data-testid="chat-muted">
+				<RiNotificationOffLine className="size-14" />
+			</span>
+		);
+	return signal ? <AttentionDot input={signal === "input"} /> : null;
 }
 
 function PlanSummaryAutoDraft({
@@ -1120,7 +1131,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					sessionId={sessionId}
 				/>
 			))}
-			<ChatGroupProvider>
+			<ChatGroupProvider workspaceId={workspaceId}>
 				<Workbench
 					workspaceId={workspaceId}
 					worktreePath={workspace?.worktreePath ?? ""}

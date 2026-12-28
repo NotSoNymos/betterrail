@@ -44,10 +44,13 @@ if (["--takeover", "--rollback", "--live-status"].includes(operation)) {
 	}
 	process.exit(0);
 }
-const liveMode = operation === "--live";
-if (liveMode && parseSubcommand(Bun.argv.slice(3)))
-	throw new Error("--live requires a normal server start");
-const activate = liveMode ? listenLive() : undefined;
+const explicit = operation === "--live";
+if ((explicit || operation === "--no-live") && parseSubcommand(Bun.argv.slice(3)))
+	throw new Error("Live flags require a normal server start");
+const liveMode =
+	(explicit || (process.platform === "linux" && operation !== "--no-live")) &&
+	!parseSubcommand(Bun.argv.slice(2)) &&
+	!Bun.argv.slice(2).some((flag) => ["--help", "-h", "-v", "--version"].includes(flag));
 if (parseSubcommand(Bun.argv.slice(2)) === undefined) {
 	const staticDir = await stage("web", webAssetsVersion, embeddedWebAssets);
 	const skillsDir = await stage("skills", bundledSkillsVersion, embeddedSkillFiles);
@@ -66,9 +69,15 @@ if (parseSubcommand(Bun.argv.slice(2)) === undefined) {
 const { launch } = await import("./bootstrap");
 await launch("binary");
 
-if (activate) {
-	const { controller } = await import("@thinkrail/server/live");
-	const { bindings } = await import("@thinkrail/server/live-bindings");
-	activate(controller(revision, bindings));
-	console.log("BetterRail live ready");
+if (liveMode) {
+	try {
+		const activate = listenLive();
+		const { controller } = await import("@thinkrail/server/live");
+		const { bindings } = await import("@thinkrail/server/live-bindings");
+		activate(controller(revision, bindings));
+		console.log("BetterRail live ready");
+	} catch (error) {
+		if (explicit) throw error;
+		console.warn("Live updates unavailable for this instance:", String(error));
+	}
 }

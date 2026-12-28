@@ -1,4 +1,4 @@
-import { RiChatVoiceLine } from "@remixicon/react";
+import { RiChatVoiceLine, RiFullscreenExitLine, RiFullscreenLine } from "@remixicon/react";
 import {
 	INTERCOM_PROTOCOL_VERSION,
 	type IntercomLine,
@@ -98,6 +98,21 @@ function Conversation({ workspaceId, sessionId }: Props) {
 	const [retry, setRetry] = useState(0);
 	const feed = useRef<HTMLDivElement>(null);
 	const pinned = useRef(true);
+	const reader = useRef<HTMLDialogElement>(null);
+	const [full, setFull] = useState(false);
+	const resize = () => {
+		const el = reader.current;
+		if (!el) return;
+		const top = feed.current?.scrollTop ?? 0;
+		const bottom = pinned.current;
+		el.close();
+		if (full) el.show();
+		else el.showModal();
+		setFull(!full);
+		requestAnimationFrame(() => {
+			if (feed.current) feed.current.scrollTop = bottom ? feed.current.scrollHeight : top;
+		});
+	};
 	useEffect(
 		() => subscribeThread(workspaceId, sessionId, setLines, setFailed),
 		[workspaceId, sessionId, generation, retry],
@@ -110,104 +125,130 @@ function Conversation({ workspaceId, sessionId }: Props) {
 	const peers = [...new Set(lines?.map((row) => row.peer))];
 	const byId = new Map(lines?.map((row) => [row.id, row]));
 	return (
-		<>
-			<div className="flex items-center justify-between gap-8">
-				<strong>{t("r8.intercom")}</strong>
-				<select
-					aria-label={t("r8.peers")}
-					className="min-w-0 max-w-[65%] rounded-sm bg-container-elevated-bg p-4 text-text-default tr-text-metadata"
-					value={peer}
-					onChange={(event) => {
-						pinned.current = true;
-						setPeer(event.target.value);
+		<dialog
+			open
+			ref={reader}
+			aria-label={t("r8.intercom")}
+			onCancel={(e) => {
+				e.preventDefault();
+				if (full) resize();
+			}}
+			className={
+				full
+					? "fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none flex-col gap-12 overflow-hidden border-0 bg-container-workspace-bg p-16 text-text-default"
+					: "static m-0 flex min-h-0 w-full max-w-none flex-col gap-8 overflow-hidden border-0 bg-transparent p-0 text-text-default"
+			}
+		>
+			<div className="mx-auto flex min-h-0 w-full max-w-[960px] grow flex-col gap-8">
+				<div className="flex shrink-0 items-center justify-between gap-8">
+					<strong>{t("r8.intercom")}</strong>
+					<select
+						aria-label={t("r8.peers")}
+						className="min-w-0 max-w-[65%] rounded-sm bg-container-elevated-bg p-4 text-text-default tr-text-metadata"
+						value={peer}
+						onChange={(event) => {
+							pinned.current = true;
+							setPeer(event.target.value);
+						}}
+					>
+						<option value="">{t("r8.peers")}</option>
+						{peers.map((name) => (
+							<option key={name}>{name}</option>
+						))}
+					</select>
+					<IconButton
+						variant="ghost"
+						size="m"
+						icon={full ? RiFullscreenExitLine : RiFullscreenLine}
+						label={full ? t("r94.restore") : t("r94.expand")}
+						data-testid="intercom-expand"
+						onClick={resize}
+					/>
+				</div>
+				{failed ? (
+					<button
+						type="button"
+						className="text-feedback-error"
+						onClick={() => setRetry((i) => i + 1)}
+					>
+						{t("common.retry")}
+					</button>
+				) : !lines ? (
+					t("common.loading")
+				) : !shown.length ? (
+					<p className="py-16 text-text-muted">{t("r8.noMessages")}</p>
+				) : null}
+				<div
+					ref={feed}
+					role="log"
+					className="flex min-h-0 grow flex-col gap-12 overflow-y-auto overscroll-contain pr-4"
+					onScroll={(event) => {
+						const el = event.currentTarget;
+						pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
 					}}
 				>
-					<option value="">{t("r8.peers")}</option>
-					{peers.map((name) => (
-						<option key={name}>{name}</option>
-					))}
-				</select>
-			</div>
-			{failed ? (
-				<button
-					type="button"
-					className="text-feedback-error"
-					onClick={() => setRetry((i) => i + 1)}
-				>
-					{t("common.retry")}
-				</button>
-			) : !lines ? (
-				t("common.loading")
-			) : !shown.length ? (
-				<p className="py-16 text-text-muted">{t("r8.noMessages")}</p>
-			) : null}
-			<div
-				ref={feed}
-				role="log"
-				className="flex min-h-0 flex-col gap-12 overflow-y-auto overscroll-contain pr-4"
-				onScroll={(event) => {
-					const el = event.currentTarget;
-					pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-				}}
-			>
-				{shown.map((row) => {
-					const parent = row.replyTo ? byId.get(row.replyTo) : undefined;
-					const sender = row.incoming ? row.peer : self;
-					const recipient = row.incoming ? self : row.peer;
-					return (
-						<article
-							key={row.id}
-							data-message={row.id}
-							className={
-								row.incoming
-									? "max-w-[90%] shrink-0 self-start rounded-lg bg-control-bg-hovered p-8"
-									: "max-w-[90%] shrink-0 self-end rounded-lg bg-primary-subtle p-8"
-							}
-						>
-							<div className="mb-4 flex items-center gap-8 text-text-muted tr-text-metadata">
-								<span className="truncate" title={`${sender} → ${recipient}`}>
-									{sender} → {recipient}
-								</span>
-								{row.at ? (
-									<time className="shrink-0 tabular-nums" title={new Date(row.at).toLocaleString()}>
-										{new Date(row.at).toLocaleTimeString([], {
-											hour: "2-digit",
-											minute: "2-digit",
-										})}
-									</time>
+					{shown.map((row) => {
+						const parent = row.replyTo ? byId.get(row.replyTo) : undefined;
+						const sender = row.incoming ? row.peer : self;
+						const recipient = row.incoming ? self : row.peer;
+						return (
+							<article
+								key={row.id}
+								data-message={row.id}
+								className={
+									row.incoming
+										? "max-w-[90%] shrink-0 self-start rounded-lg bg-control-bg-hovered p-8"
+										: "max-w-[90%] shrink-0 self-end rounded-lg bg-primary-subtle p-8"
+								}
+							>
+								<div className="mb-4 flex items-center gap-8 text-text-muted tr-text-metadata">
+									<span className="truncate" title={`${sender} → ${recipient}`}>
+										{sender} → {recipient}
+									</span>
+									{row.at ? (
+										<time
+											className="shrink-0 tabular-nums"
+											title={new Date(row.at).toLocaleString()}
+										>
+											{new Date(row.at).toLocaleTimeString([], {
+												hour: "2-digit",
+												minute: "2-digit",
+											})}
+										</time>
+									) : null}
+								</div>
+								{parent ? (
+									<button
+										type="button"
+										className="mb-4 block w-full truncate border-primary border-l-2 pl-8 text-left text-text-muted tr-text-metadata"
+										onClick={() => {
+											const target = Array.from(
+												feed.current?.querySelectorAll("article") ?? [],
+											).find((el) => el.dataset.message === parent.id);
+											target?.scrollIntoView({ block: "center" });
+										}}
+									>
+										{parent.text}
+									</button>
 								) : null}
-							</div>
-							{parent ? (
-								<button
-									type="button"
-									className="mb-4 block w-full truncate border-primary border-l-2 pl-8 text-left text-text-muted tr-text-metadata"
-									onClick={() => {
-										const target = Array.from(feed.current?.querySelectorAll("article") ?? []).find(
-											(el) => el.dataset.message === parent.id,
-										);
-										target?.scrollIntoView({ block: "center" });
-									}}
-								>
-									{parent.text}
-								</button>
-							) : null}
-							<div className="whitespace-pre-wrap break-words text-text-default">{row.text}</div>
-						</article>
-					);
-				})}
+								<div className="whitespace-pre-wrap break-words text-text-default">{row.text}</div>
+							</article>
+						);
+					})}
+				</div>
+				{last ? (
+					<button
+						type="button"
+						className="shrink-0 truncate border-border-muted border-t pt-8 text-left text-text-muted tr-text-metadata"
+						onClick={() => {
+							pinned.current = true;
+							if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+						}}
+					>
+						{t("r8.latest")} · {last.text}
+					</button>
+				) : null}
 			</div>
-			{last ? (
-				<button
-					type="button"
-					className="shrink-0 truncate border-border-muted border-t pt-8 text-left text-text-muted tr-text-metadata"
-					onClick={() => {
-						pinned.current = true;
-						if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-					}}
-				>
-					{t("r8.latest")} · {last.text}
-				</button>
-			) : null}
-		</>
+		</dialog>
 	);
 }
