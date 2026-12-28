@@ -11,7 +11,7 @@
   set -e
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
-  tar -xzf betterrail-linux-x64-r9.3.tar.gz -C "$dir"
+  tar -xzf betterrail-linux-x64-r9.4.tar.gz -C "$dir"
   bash "$dir/install-linux.sh"
 )
 ```
@@ -22,7 +22,7 @@
 
 Сохраните выданный код панели в менеджере паролей. Код показывается при первой установке. Служба хранит только его SHA-256 в /etc/betterrail-remote/admin.sha256. Для смены или восстановления повторите установку с аргументом `--reset-code` после имени install-linux.sh. Сеансы администрирования будут сброшены.
 
-Запустите из каталога проекта `~/.local/opt/betterrail --live --host 127.0.0.1 --port 24242 .`. Проверьте фактический порт. Откройте BetterRail через http://127.0.0.1:24242 и выберите Settings → Remote Access.
+Запустите `betterrail`. Проверьте фактический порт. Откройте BetterRail через http://127.0.0.1:24242 и выберите Settings → Remote Access.
 
 ## Первый вход
 

@@ -40,7 +40,7 @@ is a **subcommand** (`thinkrail update [--channel stable|nightly]
 *Self-update* / *Uninstall* below. The set lives in `args.ts` (`parseSubcommand`) because the compiled
 entry needs it too: a subcommand never boots the host, so it must not pay for (or, in `uninstall`'s case,
 re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
-scans upward to the next free port on collision), `--host` (default `localhost`), `--no-open`,
+scans upward to the next free port on collision), `--host` (default `127.0.0.1`), `--no-open`,
 `--no-analytics` (**per-run suppression of additional analytics only** — basic events remain on;
 the durable additional-data choice is Settings → Privacy, see [[submodule-server-analytics]]),
 `--verbose` (debug-level logging — threaded to `bootHost` as `verbose: true`; the log files under
@@ -177,6 +177,8 @@ silently. `src/args.ts` parses `--no-analytics` into `CliOptions.noAnalytics` bu
 entrypoint honors it for additional data (including `packages/server/src/dev.ts`, which parses no argv).
 Neither spelling suppresses basic events; both help entries disclose that scope rather than promising
 zero analytics traffic. CI/test suppression remains host-owned and covers both tiers.
+
+Linux binaries enable the private live mailbox on normal starts. Leading `--no-live` opts out and `--live` requires it. Additional instances can start without live updates when the mailbox is occupied. Informational commands and maintenance subcommands never claim it.
 
 ## Single-file binary (`build:binary`)
 

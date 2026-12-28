@@ -1,4 +1,4 @@
-import { RiChatVoiceLine } from "@remixicon/react";
+import { RiChatVoiceLine, RiFullscreenExitLine, RiFullscreenLine } from "@remixicon/react";
 import {
 	INTERCOM_PROTOCOL_VERSION,
 	type IntercomLine,
@@ -96,6 +96,21 @@ function Conversation({ workspaceId, sessionId }: Props) {
 	const [failed, setFailed] = useState(false);
 	const [peer, setPeer] = useState("");
 	const [retry, setRetry] = useState(0);
+	const reader = useRef<HTMLDialogElement>(null);
+	const [full, setFull] = useState(false);
+	const resize = () => {
+		const el = reader.current;
+		if (!el) return;
+		const top = feed.current?.scrollTop ?? 0;
+		const bottom = pinned.current;
+		el.close();
+		if (full) el.show();
+		else el.showModal();
+		setFull(!full);
+		requestAnimationFrame(() => {
+			if (feed.current) feed.current.scrollTop = bottom ? feed.current.scrollHeight : top;
+		});
+	};
 	const feed = useRef<HTMLDivElement>(null);
 	const pinned = useRef(true);
 	useEffect(
@@ -110,8 +125,21 @@ function Conversation({ workspaceId, sessionId }: Props) {
 	const peers = [...new Set(lines?.map((row) => row.peer))];
 	const byId = new Map(lines?.map((row) => [row.id, row]));
 	return (
-		<>
-			<div className="flex items-center justify-between gap-8">
+		<dialog
+			open
+			ref={reader}
+			aria-label={t("r8.intercom")}
+			onCancel={(e) => {
+				e.preventDefault();
+				if (full) resize();
+			}}
+			className={
+				full
+					? "fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none flex-col gap-12 overflow-hidden border-0 bg-container-workspace-bg p-16 text-text-default md:px-[max(24px,calc((100vw-960px)/2))]"
+					: "static m-0 flex min-h-0 w-full max-w-none flex-col gap-8 overflow-hidden border-0 bg-transparent p-0 text-text-default"
+			}
+		>
+			<div className="flex shrink-0 items-center justify-between gap-8">
 				<strong>{t("r8.intercom")}</strong>
 				<select
 					aria-label={t("r8.peers")}
@@ -127,6 +155,14 @@ function Conversation({ workspaceId, sessionId }: Props) {
 						<option key={name}>{name}</option>
 					))}
 				</select>
+				<IconButton
+					variant="ghost"
+					size="m"
+					icon={full ? RiFullscreenExitLine : RiFullscreenLine}
+					label={full ? t("r94.restore") : t("r94.expand")}
+					data-testid="intercom-expand"
+					onClick={resize}
+				/>
 			</div>
 			{failed ? (
 				<button
@@ -144,7 +180,7 @@ function Conversation({ workspaceId, sessionId }: Props) {
 			<div
 				ref={feed}
 				role="log"
-				className="flex min-h-0 flex-col gap-12 overflow-y-auto overscroll-contain pr-4"
+				className="flex min-h-0 grow flex-col gap-12 overflow-y-auto overscroll-contain pr-4"
 				onScroll={(event) => {
 					const el = event.currentTarget;
 					pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
@@ -208,6 +244,6 @@ function Conversation({ workspaceId, sessionId }: Props) {
 					{t("r8.latest")} · {last.text}
 				</button>
 			) : null}
-		</>
+		</dialog>
 	);
 }

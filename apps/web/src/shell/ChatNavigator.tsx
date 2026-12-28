@@ -4,7 +4,8 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { type ReactNode, useContext, useEffect, useState } from "react";
-import { selectWorkspaceById, useAppStore } from "../store";
+import { useMutedMask } from "../lib";
+import { selectSessionNeedsAttention, selectWorkspaceById, useAppStore } from "../store";
 import { type ChatCluster, ChatGroups, tones } from "./layout";
 
 const storageKey = "betterrail.chatGroups.v1";
@@ -28,7 +29,33 @@ function restore(): ChatCluster[] {
 	}
 }
 
-export function ChatGroupProvider({ children }: { children: ReactNode }) {
+function GroupAttention({ workspaceId, ids }: { workspaceId: string; ids: string[] }) {
+	const t = useT();
+	const mask = useMutedMask(ids);
+	const count = useAppStore(
+		(state) =>
+			ids.filter((id, i) => mask[i] !== "1" && selectSessionNeedsAttention(state, workspaceId, id))
+				.length,
+	);
+	return count ? (
+		<span
+			role="status"
+			data-testid="group-attention"
+			title={t("r94.attention")}
+			aria-label={`${t("r94.attention")} ${count}`}
+			className="relative rounded-full bg-primary px-4 font-medium text-text-on-primary tabular-nums"
+		>
+			{count}
+		</span>
+	) : null;
+}
+export function ChatGroupProvider({
+	children,
+	workspaceId,
+}: {
+	children: ReactNode;
+	workspaceId: string;
+}) {
 	const t = useT();
 	const [groups, setGroups] = useState(restore);
 	const [draft, setDraft] = useState<ChatCluster | null>(null);
@@ -50,7 +77,14 @@ export function ChatGroupProvider({ children }: { children: ReactNode }) {
 			},
 		);
 	return (
-		<ChatGroups.Provider value={{ groups, setGroups, edit }}>
+		<ChatGroups.Provider
+			value={{
+				groups,
+				setGroups,
+				edit,
+				attention: (ids) => <GroupAttention workspaceId={workspaceId} ids={ids} />,
+			}}
+		>
 			{children}
 			{draft ? (
 				<Dialog

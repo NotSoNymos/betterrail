@@ -15,7 +15,15 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "@thinkrail/ui/resizable";
-import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useContext,
+	useEffect,
+	useInsertionEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	type LayoutAttention,
 	nullProto,
@@ -24,6 +32,7 @@ import {
 	tupleKey,
 } from "../../lib";
 import { projectWorkbenchRatio, restoreWorkbenchRatio } from "./auxiliaryPresentation";
+import { assignChat, ChatGroups, tones } from "./chatGroups";
 import {
 	canCreateAuxiliaryGroup,
 	canJoinAuxiliaryGroup,
@@ -377,6 +386,7 @@ export function Workbench({
 		return () => cancelAnimationFrame(frame);
 	}, [document, focusAfterClose, workspaceId]);
 
+	const clusters = useContext(ChatGroups);
 	const handleDragStart = (event: DragStartEvent) => {
 		const data = event.active.data.current as DragData | undefined;
 		if (!data?.tab) return;
@@ -395,6 +405,36 @@ export function Workbench({
 			findTabLocation(document, tab.id) === null
 		)
 			return;
+		const drop = event.over?.data.current?.cluster as
+			| { strip: string; groupId?: string | null; sessionId?: string }
+			| undefined;
+		if (drop && clusters && tab.kind === "chat") {
+			const source = findTabLocation(document, tab.id);
+			if (source?.area !== "center" || source.groupId !== drop.strip) return;
+			const other = drop.sessionId;
+			if (other === tab.sessionId) return;
+			if (
+				other &&
+				!findLayoutGroupTabs(document, source)?.some(
+					(candidate) => candidate.kind === "chat" && candidate.sessionId === other,
+				)
+			)
+				return;
+			const id = other ? clusters.groups.find((g) => g.members.includes(other))?.id : drop.groupId;
+			if (id !== undefined) clusters.setGroups((prev) => assignChat(prev, tab.sessionId, id));
+			else if (other) {
+				const title = `${t("r94.group")} ${clusters.groups.length + 1}`;
+				const group = {
+					id: crypto.randomUUID(),
+					title,
+					color: clusters.groups.length % tones.length,
+					folded: false,
+					members: [other, tab.sessionId],
+				};
+				clusters.setGroups((prev) => [...assignChat(prev, tab.sessionId, null), group]);
+			}
+			return;
+		}
 		const target = event.over?.data.current?.target as DropTarget | undefined;
 		if (!target) return;
 		let result: LayoutOperationResult;

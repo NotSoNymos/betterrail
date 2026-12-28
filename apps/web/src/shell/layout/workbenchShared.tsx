@@ -123,7 +123,10 @@ export const HIDDEN_BOTTOM_DROP_ID = "dnd-hidden-bottom-edge";
 export const workbenchCollisionDetection: CollisionDetection = (args) => {
 	const collisions = pointerWithin(args);
 	const bottomCollision = collisions.find((collision) => collision.id === HIDDEN_BOTTOM_DROP_ID);
-	if (!bottomCollision) return collisions;
+	if (!bottomCollision) {
+		const cluster = collisions.find((c) => c.data?.droppableContainer.data.current?.cluster);
+		return cluster ? [cluster] : collisions;
+	}
 	return [
 		bottomCollision,
 		...collisions.filter((collision) => collision.id !== HIDDEN_BOTTOM_DROP_ID),

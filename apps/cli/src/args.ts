@@ -1,5 +1,5 @@
 export const DEFAULT_PORT = 24242;
-export const DEFAULT_HOST = "localhost";
+export const DEFAULT_HOST = "127.0.0.1";
 
 export interface CliOptions {
 	port: number;
@@ -33,7 +33,8 @@ The \`update\` subcommand re-downloads + installs the latest build for your chan
 THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Both take \`--help\`.
 
 Options:
-  --live         Linux binary only, first argument. Enable trusted local updates.
+  --no-live      Disable trusted local updates (Linux binary, first argument).
+  --live         Explicitly enable live updates (default on Linux, first argument).
   --takeover     Apply compatible server modules to an existing live engine.
   --live-status  Print engine PID and live revisions.
   --rollback     Swap the current and previous server revisions.

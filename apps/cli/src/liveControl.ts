@@ -38,9 +38,33 @@ function remove(path: string) {
 }
 type Control = (command: string, next?: Revision) => unknown;
 const validId = /^[a-f0-9-]{36}$/;
+// A crash or SIGKILL can leave the previous private mailbox behind.
+// Only one contender may retire this generation. Never reuse its inbox.
+function retireExitedOwner(owner: string, dir: string) {
+	try {
+		const { name, pid } = JSON.parse(readFileSync(owner, "utf8"));
+		if (typeof name !== "string" || !validId.test(name) || !Number.isSafeInteger(pid) || pid <= 0)
+			return;
+		try {
+			process.kill(pid, 0);
+			return;
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "ESRCH") return;
+		}
+		const old = join(dir, name);
+		const claim = join(old, "retiring");
+		mkdirSync(claim, { mode: 0o700 });
+		if (JSON.parse(readFileSync(owner, "utf8")).name === name) unlinkSync(owner);
+		rmdirSync(claim);
+		rmdirSync(old);
+	} catch {
+		/* Missing, busy or malformed owner: rely on exclusive creation below. */
+	}
+}
 export function listenLive() {
 	const dir = address();
 	const owner = join(dir, "owner");
+	retireExitedOwner(owner, dir);
 	const name = randomUUID();
 	const inbox = join(dir, name);
 	mkdirSync(inbox, { mode: 0o700 });

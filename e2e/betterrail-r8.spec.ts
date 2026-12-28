@@ -99,6 +99,12 @@ test("chat groups, warm tabs and Intercom replies", async ({ page }) => {
 	await strip.getByTestId("new-chat").click();
 	await expect(tabs).toHaveCount(3);
 	await rename(2, "Ревью");
+	await tabs.last().click({ button: "right" });
+	await page.getByRole("menuitem", { name: "Mute notifications", exact: true }).click();
+	await expect(tabs.last().getByTestId("chat-muted")).toBeVisible();
+	await tabs.last().click({ button: "right" });
+	await page.getByRole("menuitem", { name: "Unmute notifications", exact: true }).click();
+	await expect(tabs.last().getByTestId("chat-muted")).toHaveCount(0);
 	await chip.click();
 	await expect(tabs).toHaveCount(1);
 	await chip.click();
@@ -119,6 +125,16 @@ test("chat groups, warm tabs and Intercom replies", async ({ page }) => {
 	await page.locator('[data-testid="intercom-open"]:visible').first().click();
 	await expect(page.getByRole("log").filter({ hasText: "PathMap" })).toBeVisible();
 	await capture("thread");
+	const expand = page.getByTestId("intercom-expand");
+	await expand.click();
+	await expect
+		.poll(
+			async () =>
+				(await page.getByRole("dialog", { name: "Intercom", exact: false }).last().boundingBox())
+					?.width,
+		)
+		.toBe(1360);
+	await expand.click();
 	await page.getByRole("combobox", { name: "All participants" }).selectOption("Review");
 	await expect(page.getByRole("log").filter({ hasText: "PathMap" })).toHaveCount(0);
 });

@@ -6,6 +6,7 @@ import {
 	useAppStore,
 	workspaceName,
 } from "@/store";
+import { chatMuted } from "../lib";
 import { createAttentionNotificationEngine, type TimerHandle } from "./attentionNotificationEngine";
 import { createAttentionObserver } from "./attentionObserver";
 import { selectNotificationChannel } from "./channel";
@@ -66,6 +67,7 @@ export function useAttentionNotifications(): void {
 			permission: channel.permission,
 			isWindowFocused: channel.isWindowFocused,
 			isStillLit: (sessionId) => {
+				if (chatMuted(sessionId)) return false;
 				const state = useAppStore.getState();
 				for (const records of Object.values(state.sessionStateByWorkspace)) {
 					const record = records[sessionId];
@@ -84,7 +86,9 @@ export function useAttentionNotifications(): void {
 			cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 		});
 
-		const observer = createAttentionObserver((event) => engine.enqueue(event));
+		const observer = createAttentionObserver((event) => {
+			if (!chatMuted(event.sessionId)) engine.enqueue(event);
+		});
 		// Cheap gate: the store notifies on every mutation (streaming deltas included), but attention
 		// only moves when sessionStateClock advances, so skip the candidate rebuild otherwise.
 		let lastClock: number | null = null;

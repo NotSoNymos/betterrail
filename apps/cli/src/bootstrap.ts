@@ -23,7 +23,9 @@ function openBrowser(url: string): void {
 }
 
 async function bootstrap(build: BuildKind): Promise<void> {
-	const argv = Bun.argv.slice(build === "binary" && Bun.argv[2] === "--live" ? 3 : 2);
+	const argv = Bun.argv.slice(
+		build === "binary" && (Bun.argv[2] === "--live" || Bun.argv[2] === "--no-live") ? 3 : 2,
+	);
 	const subcommand = parseSubcommand(argv);
 	if (subcommand) {
 		const exitCode =
