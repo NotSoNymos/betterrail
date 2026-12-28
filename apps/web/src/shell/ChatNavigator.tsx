@@ -54,7 +54,7 @@ export function ChatNavigator(){
 		<PopoverTrigger asChild>
 			<IconButton variant="ghost" size="m" icon={RiChat3Line} label={t("r8.chats")} wrapTrigger data-testid="chat-switcher" className="shrink-0 self-center"/>
 		</PopoverTrigger>
-		<PopoverContent align="end" className="flex max-h-[60vh] w-[min(360px,92vw)] flex-col gap-8 p-8">
+		<PopoverContent align="end" className="flex max-h-[60vh] w-[min(22rem,92vw)] flex-col gap-8 p-8">
 			<ChatList close={()=>setOpen(false)}/>
 		</PopoverContent>
 	</Popover>;

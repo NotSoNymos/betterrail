@@ -5,12 +5,12 @@ import {createContext, useContext, type Dispatch, type SetStateAction} from "rea
 import type {LayoutTab} from "./types";
 
 export const tones=[
-	["bg-series-1/10","bg-series-1","r8.blue"],
-	["bg-series-3/10","bg-series-3","r8.violet"],
-	["bg-series-7/10","bg-series-7","r8.green"],
-	["bg-series-4/10","bg-series-4","r8.gold"],
-	["bg-series-6/10","bg-series-6","r8.pink"],
-	["bg-series-5/10","bg-series-5","r8.cyan"],
+	["before:bg-series-1 before:pointer-events-none before:absolute before:inset-0 before:opacity-10","bg-series-1","r8.blue"],
+	["before:bg-series-3 before:pointer-events-none before:absolute before:inset-0 before:opacity-10","bg-series-3","r8.violet"],
+	["before:bg-series-7 before:pointer-events-none before:absolute before:inset-0 before:opacity-10","bg-series-7","r8.green"],
+	["before:bg-series-4 before:pointer-events-none before:absolute before:inset-0 before:opacity-10","bg-series-4","r8.gold"],
+	["before:bg-series-6 before:pointer-events-none before:absolute before:inset-0 before:opacity-10","bg-series-6","r8.pink"],
+	["before:bg-series-5 before:pointer-events-none before:absolute before:inset-0 before:opacity-10","bg-series-5","r8.cyan"],
 ] as const;
 export type ChatCluster={id:string;title:string;color:number;folded:boolean;members:string[]};
 export const ChatGroups=createContext<{
@@ -55,7 +55,7 @@ export function GroupChip({group,count}:{group:ChatCluster;count:number}){
 	const Arrow=group.folded?RiArrowRightSLine:RiArrowDownSLine;
 	return <ContextMenu>
 		<ContextMenuTrigger asChild>
-			<button type="button" aria-expanded={!group.folded} title={group.title} data-testid="chat-group" onClick={()=>update({folded:!group.folded})} className={`flex shrink-0 items-center gap-4 px-8 text-text-default tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring-inset ${tones[group.color]?.[0]}`}>
+			<button type="button" aria-expanded={!group.folded} title={group.title} data-testid="chat-group" onClick={()=>update({folded:!group.folded})} className={`relative flex shrink-0 items-center gap-4 px-8 text-text-default tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring-inset ${tones[group.color]?.[0]}`}>
 				<span className={`size-8 rounded-full ${tones[group.color]?.[1]}`}/>
 				<span className="max-w-128 truncate">{group.title}</span><span className="text-text-muted tabular-nums">{count}</span><Arrow className="size-14"/>
 			</button>

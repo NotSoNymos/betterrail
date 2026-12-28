@@ -1013,7 +1013,7 @@ export default function ChatView({
 		/>
 	);
 	const chrome = [
-		loopPaused ? <div key="loop" role="status" className="bg-feedback-warning/10 px-12 py-8 text-text-default tr-text-metadata">{t("r8.loop")}</div> : null,
+		loopPaused ? <div key="loop" role="status" className="bg-feedback-warning-subtle px-12 py-8 text-text-default tr-text-metadata">{t("r8.loop")}</div> : null,
 		<div
 			key="dock"
 			ref={setDockTarget}

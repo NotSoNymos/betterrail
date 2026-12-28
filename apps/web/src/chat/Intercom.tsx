@@ -17,24 +17,14 @@ export function Intercom({workspaceId,sessionId}:Props) {
 		<PopoverTrigger asChild>
 			<IconButton variant="ghost" size="m" wrapTrigger icon={RiChatVoiceLine} label={t("r8.intercom")} data-testid="intercom-open"/>
 		</PopoverTrigger>
-		<PopoverContent align="end" className="flex max-h-[75dvh] w-[min(460px,92vw)] flex-col gap-8 overflow-hidden p-12">
+		<PopoverContent align="end" className="flex max-h-[75dvh] w-[min(29rem,92vw)] flex-col gap-8 overflow-hidden p-12">
 			<Conversation key={sessionId} workspaceId={workspaceId} sessionId={sessionId}/>
 		</PopoverContent>
 	</Popover>;
 }
 
-function Conversation({workspaceId,sessionId}:Props) {
-	const t=useT();
-	const self=useAppStore(s=>selectChatName(s,workspaceId,sessionId)) || sessionId.slice(0,8);
-	const generation=useAppStore(s=>s.connectionGeneration);
-	const [lines,setLines]=useState<IntercomLine[]>();
-	const [failed,setFailed]=useState(false);
-	const [peer,setPeer]=useState("");
-	const [retry,setRetry]=useState(0);
-	const feed=useRef<HTMLDivElement>(null);
-	const pinned=useRef(true);
-	useEffect(()=>{
-		let closed=false;
+function subscribeThread(workspaceId:string,sessionId:string,setLines:(rows:IntercomLine[])=>void,setFailed:(failed:boolean)=>void) {
+	let closed=false;
 		let pending=false;
 		let again=false;
 		const read=async()=>{
@@ -55,7 +45,19 @@ function Conversation({workspaceId,sessionId}:Props) {
 		void read();
 		const timer=setInterval(()=>{if(!document.hidden)void read();},8000);
 		return ()=>{closed=true;unsubscribe();clearInterval(timer);};
-	},[workspaceId,sessionId,generation,retry]);
+}
+
+function Conversation({workspaceId,sessionId}:Props) {
+	const t=useT();
+	const self=useAppStore(s=>selectChatName(s,workspaceId,sessionId)) || sessionId.slice(0,8);
+	const generation=useAppStore(s=>s.connectionGeneration);
+	const [lines,setLines]=useState<IntercomLine[]>();
+	const [failed,setFailed]=useState(false);
+	const [peer,setPeer]=useState("");
+	const [retry,setRetry]=useState(0);
+	const feed=useRef<HTMLDivElement>(null);
+	const pinned=useRef(true);
+	useEffect(()=>subscribeThread(workspaceId,sessionId,setLines,setFailed),[workspaceId,sessionId,generation,retry]);
 	const shown=(lines??[]).filter(row=>!peer||row.peer===peer);
 	const last=shown.at(-1);
 	useEffect(()=>{
@@ -77,7 +79,7 @@ function Conversation({workspaceId,sessionId}:Props) {
 				const parent=row.replyTo?byId.get(row.replyTo):undefined;
 				const sender=row.incoming?row.peer:self;
 				const recipient=row.incoming?self:row.peer;
-				return <article key={row.id} data-message={row.id} className={row.incoming?"max-w-[90%] shrink-0 self-start rounded-lg bg-control-bg-hovered p-8":"max-w-[90%] shrink-0 self-end rounded-lg bg-primary/10 p-8"}>
+				return <article key={row.id} data-message={row.id} className={row.incoming?"max-w-[90%] shrink-0 self-start rounded-lg bg-control-bg-hovered p-8":"max-w-[90%] shrink-0 self-end rounded-lg bg-primary-subtle p-8"}>
 					<div className="mb-4 flex items-center gap-8 text-text-muted tr-text-metadata">
 						<span className="truncate" title={sender+" → "+recipient}>{sender} → {recipient}</span>
 						{row.at?<time className="shrink-0 tabular-nums" title={new Date(row.at).toLocaleString()}>{new Date(row.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time>:null}
