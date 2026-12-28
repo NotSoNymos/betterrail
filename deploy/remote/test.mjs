@@ -29,7 +29,7 @@ test("relay endpoint requires secure WebSockets without userinfo", () => {
 });
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { access } from "./access.mjs";
+import { access, grant } from "./access.mjs";
 import { approve, review } from "./approval.mjs";
 import { logger } from "./security.mjs";
 
@@ -77,4 +77,12 @@ test("log rotation and rate cap", (t) => {
 	for (let i = 0; i < 32; i++) log("deny");
 	assert.equal(readFileSync(`${path}.1`).length, 1048576);
 	assert.equal(readFileSync(path, "utf8").trim().split("\n").length, 16);
+});
+
+test("old grants never acquire direct prompt authority implicitly", () => {
+	assert.equal(access({ role: "developer", scope: "p" }).directPrompts, false);
+	assert.equal(access(grant("developer", "p")).directPrompts, true);
+	for (const role of ["operator", "viewer"]) {
+		assert.equal(access({ ...grant(role, "p"), directPrompts: true }).directPrompts, false);
+	}
 });

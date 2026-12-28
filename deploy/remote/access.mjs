@@ -21,8 +21,14 @@ export function policy(role, scope) {
 	return { role, scope };
 }
 
+// Only explicit enrollment or re-grant can enable unattended prompts.
+export function grant(role, scope) {
+	return { ...policy(role, scope), directPrompts: role === "developer" };
+}
+
 export function access(record) {
 	const { role, scope } = policy(record.role, record.scope);
+	const directPrompts = role === "developer" && record.directPrompts === true;
 	const allowed = new Set(scope.split(","));
 	const projects = new Set(),
 		spaces = new Map(),
@@ -161,7 +167,13 @@ export function access(record) {
 	}
 	function push(channel, d) {
 		if (channel === "server.welcome")
-			return { protocolVersion: d.protocolVersion, role, allProjects: all, security: 2 };
+			return {
+				protocolVersion: d.protocolVersion,
+				role,
+				directPrompts,
+				allProjects: all,
+				security: 2,
+			};
 		if (channel === "project.updated") return {};
 		if (channel === "workspace.removed") {
 			const w = d.workspaceId ?? d.id;
@@ -179,5 +191,5 @@ export function access(record) {
 		if (channel === "pi.event") return d;
 		return { sessionId: d.sessionId, state: state(d.state) };
 	}
-	return { request, filter, push, project: (w) => spaces.get(w) };
+	return { directPrompts, request, filter, push, project: (w) => spaces.get(w) };
 }

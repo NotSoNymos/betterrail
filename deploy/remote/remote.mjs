@@ -13,7 +13,7 @@ import { createInterface } from "node:readline/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import qrcode from "qrcode-generator";
-import { policy } from "./access.mjs";
+import { grant, policy } from "./access.mjs";
 import { review } from "./approval.mjs";
 import { gateway } from "./gateway.mjs";
 import { serveMobile } from "./mobile.mjs";
@@ -197,6 +197,17 @@ export function watchDevices(config, port, load, { browser = false, log = audit 
 			if (active.has(pin)) continue;
 			const ac = new AbortController();
 			active.set(pin, { ac, key: JSON.stringify(record) });
+			// Keep the burst budget across transport reconnects for this grant.
+			let tokens = 5,
+				last = performance.now();
+			function allowPrompt() {
+				const now = performance.now();
+				tokens = Math.min(5, tokens + (now - last) / 1000);
+				last = now;
+				if (tokens < 1) return false;
+				tokens--;
+				return true;
+			}
 			void maintain({ ...config, pin, route, signal: ac.signal }, (socket) => {
 				if (record.expires <= Date.now() || mobile !== (socket.alpnProtocol === "br-mobile/1"))
 					return socket.destroy();
@@ -209,7 +220,7 @@ export function watchDevices(config, port, load, { browser = false, log = audit 
 					log("disconnected", code(pin));
 				});
 				log(mobile ? "connected" : "full_browser", code(pin));
-				if (mobile) serveMobile(socket, port, record, { root: runtime, audit: log });
+				if (mobile) serveMobile(socket, port, record, { root: runtime, audit: log, allowPrompt });
 				else serveEngine(socket, port);
 			});
 		}
@@ -263,7 +274,7 @@ async function main([cmd, arg, extra, scope]) {
 			const path = lookup(arg),
 				r = read(path);
 			if (!r.mobile || !(r.expires > Date.now())) throw new Error("Pair again");
-			replace(path, { ...r, ...policy(extra, scope) });
+			replace(path, { ...r, ...grant(extra, scope) });
 			audit("grant", arg);
 			break;
 		}
@@ -276,8 +287,10 @@ async function main([cmd, arg, extra, scope]) {
 			const browser = cmd === "invite-browser";
 			const permissions = browser
 				? { fullAccess: true }
-				: policy(extra ? arg : "viewer", extra ?? arg);
+				: grant(extra ? arg : "viewer", extra ?? arg);
 			console.log("Grant:", permissions);
+			if (permissions.directPrompts)
+				console.log("Developer can send agent prompts without further confirmation on this PC.");
 
 			const config = hostConfig();
 			const inv = invite(config);
@@ -332,13 +345,14 @@ async function main([cmd, arg, extra, scope]) {
 		}
 		case "devices":
 			for (const pin of deviceIds()) {
-				const { created, role, scope, expires, fullAccess } = read(devicePath(pin));
+				const { created, role, scope, directPrompts, expires, fullAccess } = read(devicePath(pin));
 				console.log(
 					code(pin),
 					JSON.stringify({
 						created,
 						role,
 						scope,
+						directPrompts: directPrompts === true,
 						fullAccess,
 						until: expires ? new Date(expires) : "disabled",
 					}),
