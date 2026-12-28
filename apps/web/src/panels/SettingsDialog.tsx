@@ -1,4 +1,4 @@
-import { RiCloseLine } from "@remixicon/react";
+import { RiCloseLine, RiSmartphoneLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
@@ -145,6 +145,57 @@ interface SettingsFrameProps extends SettingsDialogProps {
 	readonly lastFocused: RefObject<Map<SettingsSection, string>>;
 }
 
+const remoteOrigin = "http://127.0.0.1:942";
+function RemoteAccess() {
+	const t = useT();
+	const frame = useRef<HTMLIFrameElement>(null);
+	const [status, setStatus] = useState<"opening" | "ready" | "offline">("opening");
+	useEffect(() => {
+		const timer = window.setTimeout(() => setStatus("offline"), 3500);
+		function ready(event: MessageEvent) {
+			if (
+				event.origin !== remoteOrigin ||
+				event.source !== frame.current?.contentWindow ||
+				event.data !== "betterrail-panel-ready"
+			)
+				return;
+			window.clearTimeout(timer);
+			setStatus("ready");
+		}
+		window.addEventListener("message", ready);
+		frame.current?.contentWindow?.postMessage("betterrail-panel-check", remoteOrigin);
+		return () => {
+			window.clearTimeout(timer);
+			window.removeEventListener("message", ready);
+		};
+	}, []);
+	return (
+		<div className="flex min-h-0 min-w-0 flex-1 flex-col p-12">
+			{status === "offline" ? (
+				<div role="status" className="p-16 text-text-muted tr-text-ui">
+					{t("settings.dialog.remoteOffline")}{" "}
+					<a
+						className="text-primary underline"
+						href="https://github.com/NotSoNymos/betterrail/blob/main/deploy/remote/README.md"
+						target="_blank"
+						rel="noreferrer"
+					>
+						{t("settings.dialog.remoteGuide")}
+					</a>
+				</div>
+			) : null}
+			<iframe
+				ref={frame}
+				hidden={status === "offline"}
+				title={t("settings.dialog.remoteAccess")}
+				className="min-h-0 w-full flex-1 rounded-sm border-0"
+				referrerPolicy="no-referrer"
+				src={remoteOrigin}
+			/>
+		</div>
+	);
+}
+
 function SettingsFrame({
 	layoutSettings,
 	keyboardSettings,
@@ -167,6 +218,7 @@ function SettingsFrame({
 	const sectionLabels = settingsSectionLabels(t, groups);
 	const icons = new Map(groups.flatMap((group) => group.sections.map((s) => [s.id, s.icon])));
 
+	const [remote, setRemote] = useState(false);
 	const [query, setQuery] = useState("");
 	const [showResults, setShowResults] = useState(false);
 	const [jumpFrom, setJumpFrom] = useState<JumpOrigin | null>(null);
@@ -213,6 +265,7 @@ function SettingsFrame({
 		setJump(null);
 	};
 	const clearSearch = () => {
+		setRemote(false);
 		setQuery("");
 		setShowResults(false);
 		setJumpFrom(null);
@@ -270,6 +323,7 @@ function SettingsFrame({
 	};
 
 	const onQuery = (next: string) => {
+		setRemote(false);
 		stopJump();
 		setQuery(next);
 		setShowResults(next.trim() !== "");
@@ -369,6 +423,24 @@ function SettingsFrame({
 				<div className="flex h-38 shrink-0 items-center px-16 pt-12 pb-8">
 					<DialogTitle>{t("settings.dialog.title")}</DialogTitle>
 				</div>
+				{typeof window !== "undefined" &&
+				window.location.protocol === "http:" &&
+				["localhost", "127.0.0.1"].includes(window.location.hostname) ? (
+					<button
+						type="button"
+						aria-pressed={remote}
+						data-testid="settings-remote-access"
+						onClick={() => {
+							stopJump();
+							clearSearch();
+							setRemote(!remote);
+						}}
+						className="mx-8 mb-4 flex h-32 shrink-0 items-center gap-8 rounded-sm px-8 py-6 text-text-muted tr-text-ui hover:bg-control-bg-hovered aria-pressed:bg-primary-subtle aria-pressed:text-primary"
+					>
+						<RiSmartphoneLine aria-hidden className="size-14 shrink-0" />
+						{t("settings.dialog.remoteAccess")}
+					</button>
+				) : null}
 				<SettingsSearchField
 					ref={fieldRef}
 					query={query}
@@ -386,13 +458,15 @@ function SettingsFrame({
 					ref={navRef}
 					groups={groups}
 					selected={selected}
-					searching={showResults}
+					searching={showResults || remote}
 					onSelect={selectSection}
 					onEnter={enterContent}
 					onSearch={focusSearch}
 				/>
 			</div>
+			{remote ? <RemoteAccess /> : null}
 			<div
+				hidden={remote}
 				key={selected}
 				ref={scrollRef}
 				data-testid="settings-scroller"

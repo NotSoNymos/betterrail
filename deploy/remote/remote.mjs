@@ -71,10 +71,13 @@ export function parse(text) {
 		throw new Error("Expired or invalid QR");
 	return { url: endpoint(url), pin, secret, expires };
 }
-export async function enroll(config, inv, confirm, store) {
+export async function enroll(config, inv, confirm, store, cancel) {
 	const { secret, expires } = inv;
 	const ac = new AbortController();
-	const timer = setTimeout(() => ac.abort(), Math.max(1, expires - Date.now()));
+	const abort = () => ac.abort();
+	if (cancel?.aborted) throw new Error("Cancelled");
+	cancel?.addEventListener("abort", abort, { once: true });
+	const timer = setTimeout(abort, Math.max(1, expires - Date.now()));
 	try {
 		const { socket, peer } = await channel({
 			...config,
@@ -86,6 +89,7 @@ export async function enroll(config, inv, confirm, store) {
 		if (
 			!(await confirm(code(peer), ac.signal, socket.alpnProtocol === "br-mobile/1")) ||
 			socket.destroyed ||
+			ac.signal.aborted ||
 			Date.now() >= expires
 		)
 			throw new Error("Not confirmed");
@@ -99,6 +103,7 @@ export async function enroll(config, inv, confirm, store) {
 		await readProof(socket, "ACK");
 	} finally {
 		clearTimeout(timer);
+		cancel?.removeEventListener("abort", abort);
 		ac.abort();
 	}
 }
@@ -158,7 +163,12 @@ export async function maintain(options, connected) {
 		backoff = Math.min(backoff * 2, 15000);
 	}
 }
-export function watchDevices(config, port, load, { browser = false, log = audit } = {}) {
+export function watchDevices(
+	config,
+	port,
+	load,
+	{ browser = false, log = audit, live = new Map() } = {},
+) {
 	const active = new Map();
 	function update() {
 		let records;
@@ -188,6 +198,8 @@ export function watchDevices(config, port, load, { browser = false, log = audit 
 		for (const [pin, { ac, key }] of active) {
 			if (!records.some((r) => r.pin === pin && JSON.stringify(r) === key)) {
 				ac.abort();
+				live.get(pin)?.destroy();
+				live.delete(pin);
 				active.delete(pin);
 				log("closed_policy", code(pin));
 			}
@@ -215,7 +227,9 @@ export function watchDevices(config, port, load, { browser = false, log = audit 
 					() => socket.destroy(),
 					Math.min(3600000, record.expires - Date.now()),
 				).unref();
+				live.set(pin, socket);
 				socket.once("close", () => {
+					if (live.get(pin) === socket) live.delete(pin);
 					clearTimeout(timer);
 					log("disconnected", code(pin));
 				});
@@ -230,6 +244,8 @@ export function watchDevices(config, port, load, { browser = false, log = audit 
 	return () => {
 		clearInterval(timer);
 		for (const { ac } of active.values()) ac.abort();
+		for (const socket of live.values()) socket.destroy();
+		live.clear();
 	};
 }
 function lookup(id) {
@@ -367,7 +383,26 @@ async function main([cmd, arg, extra, scope]) {
 			console.log("Revoked.");
 			break;
 		}
+		case "panel": {
+			const { startPanel } = await import("./panel.mjs");
+			startPanel({
+				root,
+				port: portOf(arg ?? 24242),
+				hostConfig,
+				deviceIds,
+				devicePath,
+				lookup,
+				read,
+				save,
+				audit,
+				invite,
+				enroll,
+				watchDevices,
+			});
+			break;
+		}
 		case "host": {
+			if (existsSync(file("disabled"))) throw new Error("Remote disabled");
 			const config = hostConfig();
 			const port = portOf(arg ?? 24242);
 			watchDevices(

@@ -1,0 +1,9 @@
+[Unit]
+Description=BetterRail local administration
+
+[Socket]
+ListenStream=127.0.0.1:942
+NoDelay=true
+
+[Install]
+WantedBy=sockets.target
