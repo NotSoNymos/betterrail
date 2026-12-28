@@ -11,10 +11,10 @@ import { createWebSocketStream, WebSocket } from "ws";
 export const random = () => randomBytes(32).toString("hex");
 export const hash = (s) => createHash("sha256").update(s).digest("hex");
 export const isKey = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
-export function identity(dir) {
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
+export function identity(dir, existing = false) {
+	if (!existing) mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const path = join(dir, "identity.json");
-	if (!existsSync(path)) {
+	if (!existing && !existsSync(path)) {
 		const pem = execFileSync(
 			"openssl",
 			[

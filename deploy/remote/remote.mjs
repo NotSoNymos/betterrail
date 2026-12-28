@@ -13,8 +13,11 @@ import { createInterface } from "node:readline/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import qrcode from "qrcode-generator";
+import { policy } from "./access.mjs";
+import { review } from "./approval.mjs";
 import { gateway } from "./gateway.mjs";
 import { serveMobile } from "./mobile.mjs";
+import { logger, projects, replace } from "./security.mjs";
 import {
 	channel,
 	clientMux,
@@ -27,7 +30,9 @@ import {
 	serveEngine,
 } from "./tunnel.mjs";
 
+const runtime = "/run/betterrail-remote";
 const root = process.env.BR_HOME || join(homedir(), ".config", "betterrail-remote");
+const audit = logger(root);
 const file = (...parts) => join(root, ...parts);
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const save = (path, value) =>
@@ -37,7 +42,10 @@ const deviceIds = () =>
 	readdirSync(file("devices"))
 		.filter((p) => p.endsWith(".json") && isKey(p.slice(0, -5)))
 		.map((p) => p.slice(0, -5));
-const hostConfig = () => ({ ...read(file("host.json")), id: identity(file("host")) });
+const hostConfig = () => ({
+	...read(file("host.json")),
+	id: identity(process.env.CREDENTIALS_DIRECTORY || file("host"), true),
+});
 const code = (pin) => pin.slice(0, 12);
 const routeFor = (secret) => hash(`access:${secret}`);
 
@@ -150,39 +158,73 @@ export async function maintain(options, connected) {
 		backoff = Math.min(backoff * 2, 15000);
 	}
 }
-export function watchDevices(config, port, load) {
+export function watchDevices(config, port, load, { browser = false, log = audit } = {}) {
 	const active = new Map();
 	function update() {
 		let records;
 		try {
-			records = load();
+			records = load()
+				.filter((r) => {
+					if (
+						!isKey(r.pin) ||
+						!isKey(r.route) ||
+						!Number.isSafeInteger(r.expires) ||
+						r.expires <= Date.now()
+					)
+						return false;
+					if (r.mobile === false) return browser && r.fullAccess === true;
+					if (r.mobile !== true) return false;
+					try {
+						policy(r.role, r.scope);
+						return true;
+					} catch {
+						return false;
+					}
+				})
+				.slice(0, 16);
 		} catch {
 			records = [];
 		}
-		for (const [pin, ac] of active)
-			if (!records.some((r) => r.pin === pin)) {
+		for (const [pin, { ac, key }] of active) {
+			if (!records.some((r) => r.pin === pin && JSON.stringify(r) === key)) {
 				ac.abort();
 				active.delete(pin);
+				log("closed_policy", code(pin));
 			}
-		for (const { pin, route, mobile } of records) {
-			if (active.has(pin) || !isKey(pin) || !isKey(route)) continue;
+		}
+		for (const record of records) {
+			const { pin, route, mobile } = record;
+			if (active.has(pin)) continue;
 			const ac = new AbortController();
-			active.set(pin, ac);
-			void maintain({ ...config, pin, route, signal: ac.signal }, (socket) =>
-				mobile
-					? socket.alpnProtocol === "br-mobile/1"
-						? serveMobile(socket, port)
-						: socket.destroy()
-					: serveEngine(socket, port),
-			);
+			active.set(pin, { ac, key: JSON.stringify(record) });
+			void maintain({ ...config, pin, route, signal: ac.signal }, (socket) => {
+				if (record.expires <= Date.now() || mobile !== (socket.alpnProtocol === "br-mobile/1"))
+					return socket.destroy();
+				const timer = setTimeout(
+					() => socket.destroy(),
+					Math.min(3600000, record.expires - Date.now()),
+				).unref();
+				socket.once("close", () => {
+					clearTimeout(timer);
+					log("disconnected", code(pin));
+				});
+				log(mobile ? "connected" : "full_browser", code(pin));
+				if (mobile) serveMobile(socket, port, record, { root: runtime, audit: log });
+				else serveEngine(socket, port);
+			});
 		}
 	}
 	update();
 	const timer = setInterval(update, 1000);
 	return () => {
 		clearInterval(timer);
-		for (const ac of active.values()) ac.abort();
+		for (const { ac } of active.values()) ac.abort();
 	};
+}
+function lookup(id) {
+	const pins = deviceIds().filter((pin) => code(pin) === id);
+	if (pins.length !== 1) throw new Error("Unknown device");
+	return devicePath(pins[0]);
 }
 function portOf(value) {
 	const port = Number(value);
@@ -190,36 +232,78 @@ function portOf(value) {
 	return port;
 }
 
-async function main([cmd, arg, extra]) {
+async function main([cmd, arg, extra, scope]) {
 	process.umask(0o077);
 	mkdirSync(file("devices"), { recursive: true, mode: 0o700 });
 	switch (cmd) {
 		case "init": {
 			const url = endpoint(arg);
-			const token = readFileSync(extra, "utf8").trim();
+			const token = readFileSync(extra === "/dev/stdin" ? 0 : extra, "utf8").trim();
 			if (!isKey(token)) throw new Error("Expected 64 lowercase hex characters");
 			identity(file("host"));
 			save(file("host.json"), { url, token });
 			break;
 		}
+		case "projects":
+			projects(portOf(arg ?? 24242));
+			break;
+		case "rotate": {
+			const token = readFileSync(arg === "/dev/stdin" ? 0 : arg, "utf8").trim();
+			if (!isKey(token)) throw new Error("Invalid token");
+			replace(file("host.json"), { url: read(file("host.json")).url, token });
+			audit("rotated");
+			console.log("Restart the host and recreate the relay.");
+			break;
+		}
+		case "approve":
+			lookup(arg);
+			await review(runtime, arg, question);
+			break;
+		case "grant": {
+			const path = lookup(arg),
+				r = read(path);
+			if (!r.mobile || !(r.expires > Date.now())) throw new Error("Pair again");
+			replace(path, { ...r, ...policy(extra, scope) });
+			audit("grant", arg);
+			break;
+		}
+		case "revoke-all":
+			for (const pin of deviceIds()) unlinkSync(devicePath(pin));
+			audit("revoked_all");
+			break;
+		case "invite-browser":
 		case "invite": {
+			const browser = cmd === "invite-browser";
+			const permissions = browser
+				? { fullAccess: true }
+				: policy(extra ? arg : "viewer", extra ?? arg);
+			console.log("Grant:", permissions);
+
 			const config = hostConfig();
 			const inv = invite(config);
 			const attempt = enroll(
 				config,
 				inv,
 				async (expected, signal, mobile) => {
+					if (mobile === browser) return false;
 					const answer = await question(
-						`${mobile ? "Mobile: chats and agent control. " : "Full browser access. "}Enter the 12 characters shown on your device to approve: `,
+						`${mobile ? "Mobile. " : "Full browser access. "}Enter the 12 characters shown on your device to approve: `,
 						signal,
 					);
 					return answer.replaceAll(" ", "") === expected;
 				},
-				(record) => save(devicePath(record.pin), record),
+				(record) => {
+					save(devicePath(record.pin), {
+						...record,
+						...permissions,
+						expires: Date.now() + (browser ? 3600000 : 30 * 86400000),
+					});
+					audit("paired", code(record.pin));
+				},
 			);
 			console.log("Scan within 60 seconds. Only pair your own device.");
 			draw(inv.text);
-			if (arg === "--text") console.log(inv.text);
+			if (scope === "--text" || (browser && arg === "--text")) console.log(inv.text);
 			await attempt;
 			console.log("Device approved.");
 			break;
@@ -247,19 +331,44 @@ async function main([cmd, arg, extra]) {
 			break;
 		}
 		case "devices":
-			for (const pin of deviceIds()) console.log(code(pin), read(devicePath(pin)).created);
+			for (const pin of deviceIds()) {
+				const { created, role, scope, expires, fullAccess } = read(devicePath(pin));
+				console.log(
+					code(pin),
+					JSON.stringify({
+						created,
+						role,
+						scope,
+						fullAccess,
+						until: expires ? new Date(expires) : "disabled",
+					}),
+				);
+			}
 			break;
 		case "revoke": {
 			const ids = deviceIds().filter((pin) => code(pin) === arg);
 			if (ids.length !== 1) throw new Error("Unknown or ambiguous device");
 			unlinkSync(devicePath(ids[0]));
+			audit("revoked", arg);
 			console.log("Revoked.");
 			break;
 		}
 		case "host": {
 			const config = hostConfig();
 			const port = portOf(arg ?? 24242);
-			watchDevices(config, port, () => deviceIds().map((pin) => read(devicePath(pin))));
+			watchDevices(
+				config,
+				port,
+				() =>
+					deviceIds()
+						.map((pin) => read(devicePath(pin)))
+						.filter(
+							(r) =>
+								r.mobile === false ||
+								deviceIds().filter((id) => code(id) === code(r.pin)).length === 1,
+						),
+				{ browser: extra === "--allow-browser" },
+			);
 			console.log(`Forwarding approved devices only to 127.0.0.1:${port}`);
 			break;
 		}
@@ -282,7 +391,7 @@ async function main([cmd, arg, extra]) {
 		}
 		default:
 			throw new Error(
-				"Commands: init wss://domain token-file | host [port] | invite [--text] | devices | revoke ID | scan | pair | open [port]",
+				"Commands: init wss://domain token-file | host [port] | projects [port] | invite [role] scope | devices | grant ID role scope | approve ID | rotate token-file | revoke-all | revoke ID | scan | pair | open [port]",
 			);
 	}
 }

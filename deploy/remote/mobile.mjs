@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
+import { access } from "./access.mjs";
+import { approve } from "./approval.mjs";
 
 const methods = new Set([
 	"project.list",
@@ -27,7 +29,46 @@ const channels = new Set([
 ]);
 const limit = 16 * 1024 * 1024;
 
-export function serveMobile(socket, port) {
+export function serveMobile(socket, port, record, { root, audit }) {
+	const auth = access(record);
+	const device = record.pin.slice(0, 12);
+	const ac = new AbortController();
+	const seen = new Set();
+	let nextMutation = 0;
+	let reviewing = false,
+		nextPrompt = 0,
+		budget = 256,
+		last = performance.now();
+	const deny = (id) => {
+		audit("denied", device);
+		write({ id, ok: false, error: "Нет разрешения или истекло время подтверждения" });
+	};
+	function submit(id, method, params) {
+		if (ac.signal.aborted || socket.destroyed || ws.readyState !== WebSocket.OPEN) return;
+		if (!auth.request(method, params)) return deny(id);
+		pending.set(id, { method, params });
+		ws.send(JSON.stringify({ id, method, params }));
+	}
+	async function reviewPrompt(id, method, params) {
+		if (reviewing || Date.now() < nextPrompt) return deny(id);
+		reviewing = true;
+		nextPrompt = Date.now() + 10000;
+		audit("awaiting_prompt", device);
+		try {
+			const ok = await approve(root, ac.signal, device, auth.project(params.workspaceId), params);
+			if (!ok) {
+				if (!socket.destroyed) deny(id);
+				return;
+			}
+			audit("approved", device);
+			submit(id, method, params);
+		} catch {
+			end();
+		} finally {
+			reviewing = false;
+		}
+	}
+
 	const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?client=client-${randomUUID()}&protocol=151`, {
 		perMessageDeflate: false,
 		maxPayload: 64 * 1024 * 1024,
@@ -38,7 +79,11 @@ export function serveMobile(socket, port) {
 		socket.destroy();
 		ws.terminate();
 	};
-	socket.on("close", () => ws.terminate());
+	socket.on("close", () => {
+		ac.abort();
+		ws.terminate();
+	});
+	socket.setTimeout(600000, end);
 	ws.on("error", end);
 	ws.on("close", () => socket.destroy());
 	function write(packet) {
@@ -61,12 +106,12 @@ export function serveMobile(socket, port) {
 	let selected;
 	ws.on("message", (raw) => {
 		try {
-			const packet = JSON.parse(raw.toString());
+			let packet = JSON.parse(raw.toString());
 			if (packet.channel) {
 				if (!channels.has(packet.channel)) return;
-				const d = packet.data;
-				if (packet.channel === "server.welcome")
-					packet.data = { protocolVersion: d.protocolVersion };
+				const d = auth.push(packet.channel, packet.data);
+				if (!d) return;
+				packet = { channel: packet.channel, data: d };
 				if (packet.channel === "pi.event") {
 					if (!selected || d.sessionId !== selected) return;
 					const e = d.event ?? d;
@@ -81,11 +126,15 @@ export function serveMobile(socket, port) {
 					} else return;
 				}
 			} else {
-				const method = pending.get(packet.id);
-				if (!method) return;
+				const item = pending.get(packet.id);
+				if (!item) return;
+				const { method, params } = item;
 				pending.delete(packet.id);
 				ws.send(JSON.stringify({ ack: [packet.id] }));
-				if (method === "session.getMessages" && packet.ok) {
+				if (!auth.request(method, params)) return deny(packet.id);
+				if (!packet.ok) return write({ id: packet.id, ok: false, error: "ПК отклонил запрос" });
+				packet = { id: packet.id, ok: true, result: auth.filter(method, params, packet.result) };
+				if (method === "session.getMessages") {
 					const result = packet.result;
 					const messages = [];
 					let left = 2000000;
@@ -138,18 +187,44 @@ export function serveMobile(socket, port) {
 				const bytes = socket.read(size);
 				if (!bytes) return;
 				size = 0;
-				const { id, method, params } = JSON.parse(bytes.toString());
+				const { id, method, params: raw } = JSON.parse(bytes.toString());
 				if (
 					typeof id !== "string" ||
 					!/^m[0-9]{1,14}$/.test(id) ||
-					pending.has(id) ||
+					seen.has(id) ||
+					seen.size >= 50000 ||
 					!methods.has(method) ||
 					pending.size >= 96
 				)
 					return end();
+				const now = performance.now();
+				budget = Math.min(256, budget + (now - last) * 0.04);
+				last = now;
+				if (--budget < 0) return end();
+				seen.add(id);
+				const params = auth.request(method, raw);
+				if (!params) {
+					deny(id);
+					continue;
+				}
+				if (method === "session.nudge") {
+					void reviewPrompt(id, method, params);
+					continue;
+				}
 				if (method === "session.getMessages") selected = params.sessionId;
-				pending.set(id, method);
-				ws.send(JSON.stringify({ id, method, params }));
+				if (
+					["session.abort", "session.toggleModelPause", "session.create", "chat.create"].includes(
+						method,
+					)
+				) {
+					if (now < nextMutation) {
+						deny(id);
+						continue;
+					}
+					nextMutation = now + 1000;
+					audit(method, device);
+				}
+				submit(id, method, params);
 			}
 		} catch {
 			end();

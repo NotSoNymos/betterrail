@@ -1,67 +1,102 @@
-# BetterRail Remote · R9.1
+# BetterRail Remote · R9.2 preview
 
-Android → ваш nginx-proxy → Relay ← ПК с BetterRail. Обе стороны подключаются сами по WSS. Внутри соединения — отдельный TLS 1.3 с проверкой ключей ПК и телефона. На ПК остаётся существующий BetterRail R8.1. Для Android установите APK из той же версии, что и хост Remote. Termux для APK не требуется.
+Телефон и ПК открывают исходящие соединения к [вашему Relay](https://github.com/NotSoNymos/betterrail-relay#readme). Сначала установите Relay и проверьте HTTPS /healthz. Движок R8.1 может остаться в ~/.local/opt. Оставьте его на 127.0.0.1 и проверьте фактический порт в выводе запуска. Пример для каталога проекта — `betterrail --live --host 127.0.0.1 --port 24242 .`. Не используйте для Remote порт другого сервиса.
 
-## Перед установкой
+## Установка на Arch Linux
 
-Сначала разверните [betterrail-relay](https://github.com/NotSoNymos/betterrail-relay#readme) на сервере с nginx-proxy и дождитесь HTTP 204 от /healthz. Здесь находится только клиент для ПК. Для Android используйте [betterrail-mobile](https://github.com/NotSoNymos/betterrail-mobile#readme).
-
-## Установка на ПК
-
-На Arch нужны Node.js 22.18+ (проверено на 24), npm и OpenSSL 3. Скопируйте ключ по SSH с сервера. Используйте путь, показанный на сервере командой pwd, и свой домен.
+Нужны Node.js 22.18+ в /usr/bin/node, npm, Git и OpenSSL 3. С R9.1 остановите старый пользовательский сервис и все ручные процессы host. Старые разрешения не импортируйте. Замените host_token на сервере и свяжите устройства заново. Для нового ПК начните отсюда.
 
 ```bash
 mkdir -p ~/.local/opt
 cd ~/.local/opt
-git clone --branch betterrail/r9 --single-branch --filter=blob:none --sparse \
-  https://github.com/NotSoNymos/betterrail.git betterrail-r9
-cd betterrail-r9
+git clone --filter=blob:none --sparse https://github.com/NotSoNymos/betterrail.git betterrail-r92
+cd betterrail-r92
 git sparse-checkout set deploy/remote
 cd deploy/remote
-npm ci --ignore-scripts
-(umask 077; scp user@server:/полный/путь/betterrail-relay/host_token ./host_token)
-node remote.mjs init wss://relay.example.org ./host_token
-node remote.mjs host 24242
+npm ci --omit=dev --ignore-scripts && npm audit --omit=dev
+sudo useradd --system --user-group --home-dir /var/lib/betterrail-remote --shell /usr/bin/nologin betterrail-remote
+sudo install -d -m 700 -o betterrail-remote -g betterrail-remote /var/lib/betterrail-remote
+sudo install -d -m 755 /opt/betterrail-remote
+sudo install -m 644 *.mjs package*.json scan.html /opt/betterrail-remote/
+sudo cp -R node_modules /opt/betterrail-remote/
+sudo chown -R root:root /opt/betterrail-remote
+sudo chmod -R go-w,a+rX /opt/betterrail-remote
+sudo install -m 644 betterrail-remote.service /etc/systemd/system/
+sudo systemctl daemon-reload
 ```
 
-Проверьте фактический порт в выводе BetterRail, при занятом порте он выбирает другой. Движок должен слушать только localhost. Пример из каталога проекта — `betterrail --live --host 127.0.0.1 --port 24242 .`. Не используйте для Remote порт другого сервиса.
-
-Вместо ручного host после инициализации можно включить службу пользователя. Остановите ручной host, затем из deploy/remote выполните:
+Используйте доверенный checkout. Каталог кода и зависимости принадлежат root. Не давайте агенту sudo, членство в docker или доступ к учётной записи службы. Укажите нужный порт в ExecStart, если он отличается от 24242, и повторите daemon-reload. Функция ниже действует в текущем терминале. Выполняйте её из доверенного окружения.
 
 ```bash
-install -Dm644 betterrail-remote.service ~/.config/systemd/user/betterrail-remote.service
-systemctl --user daemon-reload
-systemctl --user enable --now betterrail-remote
+brremote() {
+  sudo -u betterrail-remote env BR_HOME=/var/lib/betterrail-remote /usr/bin/node /opt/betterrail-remote/remote.mjs "$@"
+}
+sudo -v
+ssh user@server 'cat /полный/путь/betterrail-relay/host_token' | brremote init wss://relay.example.org /dev/stdin
+sudo systemctl enable --now betterrail-remote
+sudo systemctl status betterrail-remote
+brremote projects 24242
 ```
 
-Файл рассчитан на путь клонирования выше, /usr/bin/node и порт 24242. Для обновления ПК используйте git pull --ff-only, npm ci --ignore-scripts и systemctl --user restart betterrail-remote.
+Если Relay на ПК, замените SSH-команду до вертикальной черты на `cat /полный/путь/host_token`. При обновлении выполните git pull --ff-only, npm ci и audit, остановите службу, замените код и node_modules в /opt, обновите unit и перезапустите службу. Не повторяйте useradd и init.
 
-## Сопряжение телефона
+## Телефон и права
 
-1. Установите [BetterRail Mobile](https://github.com/NotSoNymos/betterrail-mobile) на Android 10 или новее. Откройте экран сканирования.
-2. Во втором терминале на ПК из deploy/remote запустите `node remote.mjs invite`.
-3. Отсканируйте весь QR в течение минуты. Расширьте терминал, если строки переносятся. Можно использовать invite --text и ручной ввод строки br9: по доверенному каналу.
-4. Введите на ПК 12 символов с экрана телефона без пробелов. Не подтверждайте чужие запросы.
-5. Сверьте список чатов и откройте существующую сессию. При смене сети приложение подключается повторно. Команды при обрыве автоматически не повторяются.
-
-`node remote.mjs devices` показывает устройства. Команда `node remote.mjs revoke 012345abcdef` с идентификатором телефона удаляет разрешение и разрывает активное соединение при следующей проверке списка (раз в секунду). Уже запущенные задачи продолжают работать. «Забыть ПК» удаляет локальный ключ, но запись на ПК нужно отозвать отдельно.
-
-## Границы доступа
-
-Клиент Android работает через ограниченный набор методов чатов, TODO и Intercom. Он не получает прямого доступа к терминалу через этот протокол. Промпты способны запускать команды от имени агента. Считайте сопряжённое устройство доверенным. Отдельно сопряжённый браузерный клиент предыдущего выпуска (node remote.mjs pair и open) имеет полный доступ, включая терминал. Внешняя аналитика и обращения движка к провайдерам не проходят через Relay.
-
-Relay видит маршруты и объёмы трафика, может прервать связь. Защита не покрывает заражённый ПК или разблокированный телефон. Ключи ПК и конфигурация находятся в ~/.config/betterrail-remote или BR_HOME. Агенты с правами текущего пользователя могут читать эти файлы. На Android конфигурация хранится в приватном каталоге приложения, закрытый ключ создаётся в Android Keystore. Резервное копирование отключено.
-
-Предварительный выпуск без независимого аудита. Локальные тесты транспорта — npm test.
-
-## Проверка взаимодействия с Relay
-
-Для обычной установки эти шаги не нужны. Для интеграционных тестов в каталоге deploy/remote укажите путь к доверенной локальной копии сервера с установленными зависимостями.
+Возьмите ID из первого поля вывода projects. Список задаётся через запятую без пробелов. Явное значение `'*'` включает также будущие проекты.
 
 ```bash
-npm ci --ignore-scripts
-npm test
-git clone https://github.com/NotSoNymos/betterrail-relay.git "$HOME/betterrail-relay"
-npm --prefix "$HOME/betterrail-relay" ci --ignore-scripts
-BR_RELAY_DIR="$HOME/betterrail-relay" npm run test:integration
+brremote invite viewer PROJECT_ID
+brremote devices
 ```
+
+Откройте [Android R9.2](https://github.com/NotSoNymos/betterrail-mobile#readme), разблокируйте, сканируйте QR за 60 секунд. Проверьте надпись Mobile и введите 12 символов с телефона на ПК. Не пересылайте QR и не записывайте терминал. Устройство действует 30 дней. До 16 активных устройств, один туннель на устройство, максимум час до переподключения. Повторное сопряжение выполняйте после отзыва и «Забыть ПК».
+
+| Роль | Возможности в выбранных проектах |
+|---|---|
+| viewer по умолчанию | История, статусы, TODO и Intercom. В переписке и выводе инструментов могут быть секреты и сообщения других проектов |
+| operator | Также пауза, продолжение и остановка. Продолжение может запустить ранее поставленные в очередь действия |
+| developer | Также создание сессий и отправка с подтверждением. Создание чата без проекта требует всех проектов |
+
+```bash
+brremote grant DEVICE_ID operator PROJECT_ID
+brremote grant DEVICE_ID developer PROJECT_ID
+brremote approve DEVICE_ID
+brremote revoke DEVICE_ID
+brremote revoke-all
+```
+
+Это независимые команды. DEVICE_ID показывает devices. При отправке прочтите весь текст, проект и сессию на ПК. Введите YES в течение 30 секунд только для доверенного запроса. Ответ одноразовый. Текст временно доступен службе в /run/betterrail-remote с правами 0700. Промпты с ведущим слешем запрещены. Фильтр проектов ограничивает RPC, но агент выполняет одобренный запрос со всеми своими правами. Для изоляции запускайте движок и инструменты в отдельной среде с минимальными правами. Локальный движок доступен другим процессам ПК. Доверяйте только защищённой машине.
+
+Права перечитываются раз в секунду. Изменение или отзыв закрывает туннель, ранее начатые операции продолжаются. При потере телефона отзовите его. Для экстренной остановки используйте `sudo systemctl stop betterrail-remote`. Журнал /var/lib/betterrail-remote/security.log содержит время, событие и короткий ID, хранится одна предыдущая копия примерно по 1 МиБ. События ограничены по частоте. Для замены служебного ключа следуйте инструкции Relay и передайте новый ключ так же через SSH в `brremote rotate /dev/stdin`, затем выполните `sudo systemctl restart betterrail-remote`. Если раскрыт ключ самого ПК, остановите службу, отзовите все устройства и инициализируйте новую идентичность.
+
+Браузер выключен. Для временного полного доступа к движку необходимы одновременно host с аргументами `24242 --allow-browser` и отдельное `brremote invite-browser`. Браузерное разрешение на час обходит роли и согласование промптов. Не включайте его для обычной работы.
+
+## Опционально — TPM2 и systemd
+
+Это защита файла ключа ПК в выключенном состоянии. Во время работы ключ доступен процессу службы. host_token и записи устройств защищены правами Linux. Проверьте поддержку systemd-creds и TPM2, подготовьте план повторного сопряжения при сбросе TPM.
+
+```bash
+sudo systemd-creds has-tpm2
+sudo install -d -m 700 /etc/credstore.encrypted
+sudo systemd-creds encrypt --with-key=tpm2 --name=identity.json /var/lib/betterrail-remote/host/identity.json /etc/credstore.encrypted/betterrail.cred
+sudo systemctl edit betterrail-remote
+```
+
+Вставьте в drop-in и перезапустите службу.
+
+```ini
+[Service]
+LoadCredentialEncrypted=identity.json:/etc/credstore.encrypted/betterrail.cred
+```
+
+```bash
+sudo systemctl restart betterrail-remote
+sudo systemctl status betterrail-remote
+sudo systemd-run --pty --wait --collect -p User=betterrail-remote -p LoadCredentialEncrypted=identity.json:/etc/credstore.encrypted/betterrail.cred --setenv=BR_HOME=/var/lib/betterrail-remote /usr/bin/node /opt/betterrail-remote/remote.mjs invite viewer PROJECT_ID
+```
+
+После проверки подключения с TPM удалите исходный открытый файл `sudo rm /var/lib/betterrail-remote/host/identity.json` и учтите резервные копии. Для новых приглашений используйте показанный systemd-run. Остальные команды управления работают через brremote.
+
+## Проверка
+
+Из deploy/remote выполните `npm test` и `BR_RELAY_DIR=/путь/к/betterrail-relay npm run test:integration` с доверенной локальной копией Relay после npm ci в обоих каталогах.

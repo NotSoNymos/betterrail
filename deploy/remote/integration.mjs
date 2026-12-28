@@ -162,7 +162,9 @@ test("pair, reject replay and revoke a live session", { timeout: 8000 }, async (
 	await enrollment;
 	assert.equal(devices.length, 1);
 	await assert.rejects(accept(parse(qr.text), c.id, c.ca));
-	const stop = watchDevices(h, 24242, () => devices);
+	devices[0].fullAccess = true;
+	devices[0].expires = Date.now() + 5000;
+	const stop = watchDevices(h, 24242, () => devices, { browser: true, log: () => {} });
 	t.after(stop);
 	await delay(80);
 	const active = (await channel({ ...c, ...client })).socket;
@@ -244,19 +246,43 @@ test("mobile framing selects chat RPCs only and strips unrelated welcome data", 
 				JSON.stringify({
 					id: msg.id,
 					ok: true,
-					result: { messages: [{ role: "assistant", content: [{ type: "text", text: "hello" }] }] },
+					result:
+						msg.method === "project.list"
+							? [{ id: "p" }, { id: "other" }]
+							: msg.method === "workspace.list"
+								? [{ id: "w", projectId: "p" }]
+								: msg.method === "session.list"
+									? [{ sessionId: "example", workspaceId: "w" }]
+									: {
+											summary: { sessionId: "example", workspaceId: "w" },
+											messages: [{ role: "assistant", content: [{ type: "text", text: "hello" }] }],
+										},
 				}),
 			);
 		});
 	});
 	const port = await listen(engine);
 	t.after(() => engine.close());
-	const stop = watchDevices(h, port, () => [{ route: h.route, pin: c.id.pin, mobile: true }]);
+	const expiry = Date.now() + 60000;
+	const stop = watchDevices(
+		h,
+		port,
+		() => [
+			{ route: h.route, pin: c.id.pin, mobile: true, role: "viewer", scope: "p", expires: expiry },
+		],
+		{ log: () => {} },
+	);
 	t.after(stop);
 	await delay(80);
 	const { socket } = await channel({ ...c, mobile: true });
 	function send(id, method) {
-		const payload = Buffer.from(JSON.stringify({ id, method, params: { sessionId: "example" } }));
+		const payload = Buffer.from(
+			JSON.stringify({
+				id,
+				method,
+				params: { sessionId: "example", projectId: "p", workspaceId: "w" },
+			}),
+		);
 		const header = Buffer.alloc(4);
 		header.writeUInt32BE(payload.length);
 		socket.write(header);
@@ -273,11 +299,31 @@ test("mobile framing selects chat RPCs only and strips unrelated welcome data", 
 	async function read() {
 		return JSON.parse((await take((await take(4)).readUInt32BE())).toString());
 	}
-	assert.deepEqual((await read()).data, { protocolVersion: 151 });
+	assert.deepEqual((await read()).data, {
+		protocolVersion: 151,
+		security: 2,
+		role: "viewer",
+		allProjects: false,
+	});
+	send("m3", "session.getMessages");
+	assert.equal((await read()).ok, false);
+	send("m4", "project.list");
+	assert.deepEqual((await read()).result, [{ id: "p" }]);
+	send("m5", "workspace.list");
+	await read();
+	send("m6", "session.list");
+	await read();
+	send("m7", "session.abort");
+	assert.equal((await read()).ok, false);
 	send("m1", "session.getMessages");
 	assert.equal((await read()).result.messages[0].content, "hello");
 	const closed = once(socket, "close");
 	send("m2", "terminal.create");
 	await closed;
-	assert.deepEqual(calls, ["session.getMessages"]);
+	assert.deepEqual(calls, [
+		"project.list",
+		"workspace.list",
+		"session.list",
+		"session.getMessages",
+	]);
 });
