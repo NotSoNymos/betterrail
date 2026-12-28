@@ -53,13 +53,33 @@ test("chat groups, warm tabs and Intercom replies", async ({ page }) => {
 	await openWorkspaceChat(page);
 	const strip = page.getByTestId("center-tab-strip").first();
 	const tabs = strip.locator('[data-testid="editor-tab"][data-kind="chat"]');
+	const rename = async (index: number, name: string) => {
+		await tabs.nth(index).click({ button: "right" });
+		await page.getByRole("menuitem", { name: "Rename chat" }).click();
+		const field = page.getByTestId("chat-tab-name-input");
+		await field.fill(name);
+		await field.press("Enter");
+		await expect(tabs.nth(index)).toContainText(name);
+	};
 	const capture = async (name: string) => {
+		const box = await strip.boundingBox();
 		await page.screenshot({
+			...(box && name !== "before"
+				? {
+						clip: {
+							x: box.x,
+							y: box.y,
+							width: box.width,
+							height: name === "groups" || name === "switcher" ? 285 : 510,
+						},
+					}
+				: {}),
 			path: test.info().outputPath(`r8-${name}.png`),
 			animations: "disabled",
 		});
 	};
 	await capture("before");
+	await rename(0, "Координатор");
 	await page.getByTestId("intercom-open").click();
 	await expect(page.getByRole("log").filter({ hasText: "PathMap" })).toBeVisible();
 	await capture("intercom");
@@ -73,10 +93,12 @@ test("chat groups, warm tabs and Intercom replies", async ({ page }) => {
 	await expect(chip).toBeVisible();
 	await strip.getByTestId("new-chat").click();
 	await expect(tabs).toHaveCount(2);
+	await rename(1, "Компилятор");
 	await tabs.last().click({ button: "right" });
 	await page.getByRole("menuitem").filter({ hasText: "Move to · Сборка" }).click();
 	await strip.getByTestId("new-chat").click();
 	await expect(tabs).toHaveCount(3);
+	await rename(2, "Ревью");
 	await chip.click();
 	await expect(tabs).toHaveCount(1);
 	await chip.click();
@@ -84,9 +106,11 @@ test("chat groups, warm tabs and Intercom replies", async ({ page }) => {
 	await chip.click({ button: "right" });
 	await page.getByRole("menuitem", { name: "Violet" }).click();
 	await chip.click({ button: "right" });
+	await expect(page.getByRole("menuitem", { name: "Violet" })).toBeVisible();
 	await capture("groups");
 	await page.keyboard.press("Escape");
 	await strip.getByTestId("chat-switcher").click();
+	await expect(page.getByRole("searchbox")).toBeVisible();
 	await capture("switcher");
 	await page.keyboard.press("Escape");
 	await tabs.first().click();

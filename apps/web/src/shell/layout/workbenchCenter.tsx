@@ -43,14 +43,18 @@ import {
 } from "./workbenchShared";
 import { TabStrip } from "./workbenchTabs";
 
+function createPageContainer() {
+	if (typeof document === "undefined") return null;
+	const node = document.createElement("div");
+	node.className = "h-full min-h-0";
+	return node;
+}
+
 function WarmPage({ active, children }: { active: boolean; children: ReactNode }) {
-	const [container] = useState(() =>
-		typeof document === "undefined" ? null : document.createElement("div"),
-	);
+	const [container] = useState(createPageContainer);
 	const attach = useCallback(
 		(slot: HTMLDivElement | null) => {
 			if (!container || !slot) return;
-			container.className = "h-full min-h-0";
 			slot.appendChild(container);
 			return () => container.remove();
 		},

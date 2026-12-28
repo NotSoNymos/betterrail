@@ -90,8 +90,7 @@ function subscribeThread(
 
 function Conversation({ workspaceId, sessionId }: Props) {
 	const t = useT();
-	const self =
-		useAppStore((s) => selectChatName(s, workspaceId, sessionId)) || sessionId.slice(0, 8);
+	const self = useAppStore((s) => selectChatName(s, workspaceId, sessionId)) || sessionId.slice(-8);
 	const generation = useAppStore((s) => s.connectionGeneration);
 	const [lines, setLines] = useState<IntercomLine[]>();
 	const [failed, setFailed] = useState(false);

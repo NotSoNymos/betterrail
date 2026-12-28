@@ -192,7 +192,7 @@ function ChatList({ close }: { close: () => void }) {
 									}}
 								>
 									<span className="min-w-0 flex-1 truncate">
-										{tab.name || tab.sessionId.slice(0, 8)}
+										{tab.name || tab.sessionId.slice(-8)}
 									</span>
 									<span className="max-w-96 truncate text-text-muted tr-text-metadata">
 										{ws?.worktreePath.split("/").at(-1)}
