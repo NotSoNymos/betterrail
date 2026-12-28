@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BetterRail · Сопряжение</title>
+<style>
+:root{color-scheme:dark;background:#101313;color:#eef3ed;font:16px/1.5 system-ui}
+body{max-width:28rem;margin:6vh auto;padding:0 6vw}
+header{color:#abd9a1;font-weight:650}h1{font-size:1.55rem}
+video{display:block;width:100%;border-radius:1rem;background:#1f2423;aspect-ratio:1;object-fit:cover}
+p{color:#bec6c4}strong{font:600 1.65rem monospace;letter-spacing:.08em;color:#abd9a1}
+button{display:block;width:100%;padding:1rem;background:#abd9a1;border:0;border-radius:1rem;color:#142311;font:inherit;font-weight:600}
+[hidden]{display:none}
+</style>
+<header>BetterRail / Remote</header>
+<h1>Подключить компьютер</h1>
+<video muted playsinline hidden></video>
+<p id="info">Запустите invite-browser на своём ПК и наведите камеру на QR-код. Видео обрабатывается на устройстве.</p>
+<strong></strong>
+<button type="button">Открыть камеру</button>
+<script src="/jsQR.js"></script>
+<script nonce="BR_NONCE">
+const key=location.hash.slice(1)
+history.replaceState(null,'','/')
+const post=(path,headers={})=>fetch(path,{method:'POST',headers:{'X-Key':key,...headers}})
+const button=document.querySelector('button'),video=document.querySelector('video')
+const info=document.querySelector('p'),code=document.querySelector('strong')
+const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true})
+function stop(){
+ video.srcObject?.getTracks().forEach(track=>{track.stop()})
+ video.hidden=true
+}
+window.addEventListener('pagehide',stop)
+button.onclick=async()=>{
+ button.hidden=true
+ try{
+  const result=await post('/code')
+  if(!result.ok)throw new Error()
+  const pin=await result.text()
+  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}}})
+  video.hidden=false
+  await video.play()
+  const size=Math.min(900,video.videoWidth,video.videoHeight)
+  canvas.width=size
+  canvas.height=size
+  while(video.srcObject.active){
+   ctx.drawImage(video,(video.videoWidth-size)/2,(video.videoHeight-size)/2,size,size,0,0,size,size)
+   const qr=jsQR(ctx.getImageData(0,0,size,size).data,size,size)
+   if(qr?.data.startsWith('br9:')){
+    stop()
+    info.textContent='Для полного доступа введите на ПК этот код. Подтверждайте только своё устройство.'
+    code.textContent=pin
+    if(!(await post('/pair',{'X-Invite':qr.data})).ok)throw new Error()
+    code.textContent=''
+    info.textContent='Устройство подключено. В Termux выполните node remote.mjs open и откройте ссылку.'
+    return
+   }
+   await new Promise(resolve=>setTimeout(resolve,120))
+  }
+ }catch{
+  stop()
+  code.textContent=''
+  info.textContent='Проверьте доступ к камере и подключение. Создайте новый QR-код и повторите попытку.'
+  button.hidden=false
+ }
+}
+</script>
+</html>
