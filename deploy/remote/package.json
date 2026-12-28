@@ -1,13 +1,14 @@
 {
 	"name": "betterrail-remote",
-	"version": "9.0.0",
+	"version": "9.1.0",
 	"private": true,
 	"type": "module",
 	"engines": {
 		"node": ">=22.18"
 	},
 	"scripts": {
-		"test": "node --test test.mjs"
+		"test": "node --test test.mjs",
+		"test:integration": "node --test integration.mjs"
 	},
 	"dependencies": {
 		"jsqr": "1.4.0",

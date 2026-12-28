@@ -8,7 +8,13 @@
 
 ## Удалённый доступ · R9.1 preview
 
-[BetterRail Mobile](mobile/README.md) для Android 10+ подключается к тем же сессиям через [свой Relay за nginx-proxy](deploy/remote/README.md). На ПК запустите Remote из той же ветки. Телефон подключается по QR-коду без Termux и системного VPN. Подтверждайте только свои устройства, запросы к агенту выполняются с его правами на ПК.
+Телефон подключается по QR-коду без Termux и системного VPN. Для R9.1 используются три репозитория. Движок BetterRail R8.1 менять не требуется.
+
+1. На сервере установите [BetterRail Relay](https://github.com/NotSoNymos/betterrail-relay#readme) из main. Вручную настройте Compose для вашего nginx-proxy и создайте host_token.
+2. На ПК запустите [BetterRail Remote](deploy/remote/README.md) из ветки betterrail/r9. Порт движка оставьте на localhost.
+3. Установите [BetterRail Mobile](https://github.com/NotSoNymos/betterrail-mobile#readme) для Android 10+ или соберите его из main. Выполните `node remote.mjs invite` на ПК и подтвердите код телефона.
+
+Подключайте только доверенные устройства. Запросы к агенту выполняются с его правами на ПК.
 
 ## Что изменилось
 
