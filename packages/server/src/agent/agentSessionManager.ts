@@ -156,6 +156,7 @@ import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
 import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
+import { intercomLines } from "./intercom";
 import { LoopGuard } from "./loopGuard";
 import { restorePause, setPaused, waitForResume } from "./sessionPause";
 import { repairDanglingToolCalls } from "./sessionRepair";
@@ -2658,6 +2659,13 @@ export const sessionImageSource: ImageSource = {
 		return findMessageImage(entry.session.messages, hash) ?? findMessageImage(persisted, hash);
 	},
 };
+
+export function sessionIntercom(sessionId: string, workspaceId: string) {
+	const entry = mustGetEntry(sessionId);
+	if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId))
+		throw new Error("Unknown session");
+	return intercomLines(entry.session.sessionManager.getBranch());
+}
 
 export function getSessionMessages(
 	sessionId: string,

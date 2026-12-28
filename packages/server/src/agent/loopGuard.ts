@@ -14,7 +14,7 @@ function digest(value: unknown): string | undefined {
 }
 
 export class LoopGuard {
-	private history: string[] = [];
+	private readonly history: string[] = [];
 
 	reset() {
 		this.history.length = 0;
@@ -44,5 +44,6 @@ export class LoopGuard {
 				text: `[BetterRail] ${repeats} identical cycles of ${width} tool call(s). ${pause ? "Paused. After resume change strategy or report the blocker." : repeats >= 5 ? "Stop repeating this sequence. Change strategy or report the blocker." : "Result unchanged. Use the previous result and proceed."}`,
 			};
 		}
+		return undefined;
 	}
 }

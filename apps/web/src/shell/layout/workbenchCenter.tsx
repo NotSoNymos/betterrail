@@ -7,7 +7,7 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "@thinkrail/ui/resizable";
-import { memo, useMemo, useRef } from "react";
+import { Activity, memo, useEffect, useMemo, useRef, useState } from "react";
 import { type LayoutAttention, readLayoutSelection, tupleKey } from "../../lib";
 import {
 	canPlaceLayoutTab,
@@ -52,6 +52,18 @@ export const CenterGroupView = memo(function CenterGroupView({
 	const [sizeRef, size] = useElementSize();
 	const splitGeometry = centerSplitGeometry(size);
 	const selected = group.tabs.find((tab) => tab.id === selectedId) ?? group.tabs[0];
+	const [recent, setRecent] = useState<string[]>([]);
+	const current = selected?.kind === "chat" || selected?.kind === "document" ? selected.id : undefined;
+	const warm = recent.filter(id => id !== current && group.tabs.some(tab => tab.id === id));
+	const visibleIds = current ? [current, ...warm.slice(0, 3)] : warm.slice(0, 4);
+	useEffect(() => {
+		setRecent(prev => {
+			const next = prev.filter(id => id !== current && group.tabs.some(tab => tab.id === id));
+			if (current) next.unshift(current);
+			next.length = Math.min(next.length, 4);
+			return next.length === prev.length && next.every((id,i)=>prev[i]===id) ? prev : next;
+		});
+	}, [current, group.tabs]);
 	const groupRemoval = removeLayoutGroup(t, shared.document, location);
 	const applySelect = (tabId: string, options?: TabSelectOptions) => {
 		shared.onSelectTab(location, tabId, { center: true, ...options });
@@ -141,16 +153,14 @@ export const CenterGroupView = memo(function CenterGroupView({
 				aria-labelledby={selected ? tabDomId(location, selected.id) : undefined}
 				className="relative min-h-0 flex-1 overflow-hidden"
 			>
-				{selected ? (
-					<GroupTabBody
-						key={selected.id}
-						tab={selected}
-						renderTabBody={shared.renderTabBody}
-						renderToolBody={shared.renderToolBody}
-					/>
-				) : (
-					renderEmptyCenter(group.id)
-				)}
+				{group.tabs.filter(tab => tab.id === selected?.id || visibleIds.includes(tab.id)).map(tab => (
+					<Activity key={tab.id} mode={tab.id === selected?.id ? "visible" : "hidden"}>
+						<div className="h-full min-h-0">
+							<GroupTabBody tab={tab} renderTabBody={shared.renderTabBody} renderToolBody={shared.renderToolBody} />
+						</div>
+					</Activity>
+				))}
+				{!selected ? renderEmptyCenter(group.id) : null}
 			</div>
 			{shared.draggingTab &&
 			canPlaceLayoutTab(shared.draggingTab, "center") &&

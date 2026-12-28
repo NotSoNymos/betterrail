@@ -43,6 +43,7 @@ import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
 import { revealInFileManager } from "../panels/fileTreeActions";
+import { ChatGroupProvider, ChatNavigator } from "./ChatNavigator";
 import { startChatInTab } from "../panels/openChat";
 import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
@@ -1081,6 +1082,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const renderCenterActions = useCallback(
 		(groupId: string): ReactNode => (
 			<>
+				<ChatNavigator />
 				<WorkspaceChatHistory
 					key={workspaceId}
 					workspaceId={workspaceId}
@@ -1118,6 +1120,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					sessionId={sessionId}
 				/>
 			))}
+			<ChatGroupProvider>
 			<Workbench
 				workspaceId={workspaceId}
 				worktreePath={workspace?.worktreePath ?? ""}
@@ -1215,6 +1218,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				}
 				onGestureCanceled={() => toast.info(t("shell.workbench.gestureCanceled"))}
 			/>
+			</ChatGroupProvider>
 			{terminalClose.confirmation}
 		</div>
 	);

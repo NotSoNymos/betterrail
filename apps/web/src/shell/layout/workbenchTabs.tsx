@@ -24,7 +24,8 @@ import { type LocalKeys, useLocalKeys } from "@thinkrail/ui/local-keys";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import { Fragment, memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ChatGroups, GroupActions, GroupChip, orderChats, tones } from "./chatGroups";
+import { Fragment, memo, useContext, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { LOCAL_KEY_DEFAULTS } from "../../keybindings";
 import { chatLabel, DOUBLE_CLICK_SETTLE_MS, type LayoutAttention, tupleKey } from "../../lib";
 import {
@@ -202,8 +203,11 @@ export const TabStrip = memo(function TabStrip({
 		if (!overflowing) setOverflowOpen(false);
 	}, [overflowing]);
 
+	const clusters = useContext(ChatGroups);
+	const rows = orderChats(tabs, location.area==="center" ? clusters?.groups??[] : [], selectedId);
+	const visible = rows.filter(row=>!row.hidden);
 	const selectAt = (index: number) => {
-		const tab = tabs[index];
+		const tab = visible[index]?.tab;
 		if (!tab) return;
 		selectTab(tab.id);
 		const epoch = selectionEpochRef.current;
@@ -240,8 +244,11 @@ export const TabStrip = memo(function TabStrip({
 						scroller.current.scrollLeft += event.deltaY;
 					}}
 				>
-					{tabs.map((tab, index) => (
-						<WorkbenchTab
+					{rows.map(({tab,index,group,header,count,hidden}) => (
+						<Fragment key={tab.id}>
+						{group && header ? <GroupChip group={group} count={count}/> : null}
+						{hidden ? null : <WorkbenchTab
+							tint={group?tones[group.color]?.[0]:undefined}
 							key={tab.id}
 							tab={tab}
 							index={index}
@@ -279,6 +286,7 @@ export const TabStrip = memo(function TabStrip({
 							panelId={panelId}
 							{...(splitGeometry ? { splitGeometry } : {})}
 							onKeyDown={(event) => {
+								const position=visible.findIndex(r=>r.tab.id===tab.id);
 								const local = keys.match(event.nativeEvent);
 								const twin = twinArrow(local);
 								const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
@@ -300,19 +308,20 @@ export const TabStrip = memo(function TabStrip({
 									closeTab(tab);
 								} else if (key === "ArrowLeft") {
 									event.preventDefault();
-									selectAt(index === 0 ? tabs.length - 1 : index - 1);
+									selectAt(position === 0 ? visible.length - 1 : position - 1);
 								} else if (key === "ArrowRight") {
 									event.preventDefault();
-									selectAt(index === tabs.length - 1 ? 0 : index + 1);
+									selectAt(position === visible.length - 1 ? 0 : position + 1);
 								} else if (key === "Home") {
 									event.preventDefault();
 									selectAt(0);
 								} else if (key === "End") {
 									event.preventDefault();
-									selectAt(tabs.length - 1);
+									selectAt(visible.length - 1);
 								}
 							}}
-						/>
+						/>}
+						</Fragment>
 					))}
 					{acceptsAppend ? (
 						<DropZone
@@ -398,6 +407,7 @@ export const TabStrip = memo(function TabStrip({
 TabStrip.displayName = "TabStrip";
 
 export interface WorkbenchTabProps {
+	tint?: string | undefined;
 	tab: LayoutTab;
 	index: number;
 	reorderIndexes?: { previous: number | undefined; next: number | undefined };
@@ -439,6 +449,7 @@ export interface WorkbenchTabProps {
 }
 
 export const WorkbenchTab = memo(function WorkbenchTab({
+	tint,
 	tab,
 	index,
 	reorderIndexes,
@@ -679,6 +690,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 					data-dragging={(isDragging && draggingTab?.id === tab.id) || undefined}
 					className={cn(
 						"group data-[dragging]:opacity-40",
+						tint,
 						rail
 							? railEntryFrameClass(location.area)
 							: "relative flex min-w-96 max-w-192 shrink-0 items-center border-border-default border-r text-text-muted after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:z-10 after:h-[2px] after:rounded-full after:content-[''] has-[[role=tab]:focus-visible]:focus-ring-inset-deep data-[active=true]:bg-control-bg-selected data-[active=true]:text-text-default data-[active=true]:after:bg-primary",
@@ -756,6 +768,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 					event.preventDefault();
 				}}
 			>
+				{tab.kind==="chat" && location.area==="center" ? <GroupActions sessionId={tab.sessionId}/> : null}
 				<TabMenuItems
 					context={{
 						document,

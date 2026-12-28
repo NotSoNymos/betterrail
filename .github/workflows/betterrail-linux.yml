@@ -18,7 +18,10 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bun test packages/server/src/agent/loopGuard.test.ts packages/pi-todos/core/move.test.ts
+      - run: bun test packages/server/src/agent/loopGuard.test.ts packages/server/src/agent/intercom.test.ts packages/pi-todos/core/move.test.ts
+      - run: bun run --cwd packages/server typecheck
+      - run: bun run --cwd apps/web typecheck
+        if: always()
       - run: bun run build:binary
       - name: Package Linux x64
         run: |
@@ -34,5 +37,3 @@ jobs:
       - run: bun test packages/server/src/agent/sessionPause.test.ts packages/server/src/host/reviewScope.test.ts packages/server/src/host/planReview.test.ts
       - run: bun test packages/server/src/agent/agentSessionManager.test.ts -t "model pause|plan review visibility"
       - run: bun test packages/server/src/agent/requestReviewTool.test.ts packages/server/src/todos/reviewFlow.test.ts packages/server/src/host/changesRequestedClear.test.ts
-      - run: bun run --cwd packages/server typecheck
-      - run: bun run --cwd apps/web typecheck

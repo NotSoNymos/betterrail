@@ -27,3 +27,5 @@ export {
 	type WorkbenchChromeShortcuts,
 	type WorkbenchProps,
 } from "./Workbench";
+
+export { type ChatCluster, ChatGroups, tones } from "./chatGroups";

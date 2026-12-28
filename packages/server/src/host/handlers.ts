@@ -41,6 +41,7 @@ import {
 	getResourceHistoryPage,
 	getSessionCommands,
 	getSessionMessages,
+	sessionIntercom,
 	getSessionResources,
 	getSessionStats,
 	getSessionWorkspaceId,
@@ -1679,6 +1680,7 @@ const handlers: WsHandlers = {
 		return { disposition: nudge.disposition };
 	},
 	"session.activityList": () => [],
+	"session.intercom": (p) => sessionIntercom(p.sessionId, p.workspaceId),
 	"session.getMessages": (p) => {
 		return getSessionMessages(p.sessionId, p.workspaceId, getWorkspace(p.workspaceId).worktreePath);
 	},
@@ -2112,6 +2114,7 @@ const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>
 const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"chat.continue",
 	"session.create",
+	"session.intercom",
 	"session.getMessages",
 	"session.nudge",
 	"session.resources",
