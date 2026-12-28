@@ -1921,7 +1921,7 @@
 	"r8.green": "Green",
 	"r8.intercom": "Intercom",
 	"r8.latest": "Latest message",
-	"r8.loop": "Repeated tool results. The agent is paused. Resume to try a different approach.",
+	"r8.loop": "Seven consecutive todo_list calls returned the same result. The agent is paused. Resume to try a different approach.",
 	"r8.name": "Group name",
 	"r8.new": "New chat group",
 	"r8.noMessages": "No pi-intercom messages on this chat branch yet.",
