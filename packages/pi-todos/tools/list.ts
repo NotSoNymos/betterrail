@@ -40,7 +40,7 @@ export function registerTodoList(pi: ExtensionAPI): void {
 		name: "todo_list",
 		label: "Todo List",
 		description:
-			"Read this chat's TODO plan — loose items plus named groups (optionally filtered by status). The plan is the source of truth and the user may edit it at any time, so re-read before choosing each next item, after user input, and before completion. A plan beyond Pi's 2,000-line / 50 KiB output limit continues at the offset given in the result; oversized text is saved to a temporary file.",
+			"Read this chat's TODO plan — loose items plus named groups (optionally filtered by status). The plan is the source of truth and the user may edit it at any time, so read after user input and changes. Reuse an unchanged result. Never repeat an identical read without a reason. A plan beyond Pi's 2,000-line / 50 KiB output limit continues at the offset given in the result; oversized text is saved to a temporary file.",
 		promptSnippet:
 			"todo_list — read this chat's TODO plan (source of truth; re-read to catch the user's edits).",
 		parameters,

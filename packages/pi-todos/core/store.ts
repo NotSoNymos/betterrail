@@ -345,6 +345,32 @@ export class TodoStore {
 		return { todo, paused };
 	}
 
+	move(ids: string[], title: string): TodoPlan {
+		const name = flattenTitle(decodeUnicode(title)).trim();
+		const wanted = new Set(ids);
+		if (!name || !ids.length || wanted.size !== ids.length)
+			throw new Error("Provide a group title and distinct step IDs.");
+		const plan = this.read();
+		const matches = plan.groups.filter((g) => g.title === name);
+		if (matches.length > 1) throw new Error("Ambiguous group title.");
+		const target = matches[0] ?? { id: freshId("g"), title: name, todos: [] as Todo[] };
+		const moving = plan.groups.flatMap((g) => g.todos).filter((t) => wanted.has(t.id));
+		if (moving.length !== ids.length)
+			throw new Error("Unknown step or loose item. Use todo_promote for loose items.");
+		if (moving.every((t) => target.todos.includes(t))) return plan;
+		const empty = new Set(plan.groups.filter((g) => !g.todos.length));
+		for (const group of plan.groups) {
+			if (group !== target) group.todos = group.todos.filter((t) => !wanted.has(t.id));
+
+		}
+		target.todos.push(...moving.filter((t) => !target.todos.includes(t)));
+		if (!matches.length) plan.groups.push(target);
+		plan.groups = plan.groups.filter((g) => g.todos.length || empty.has(g));
+		delete plan.summary;
+		this.write(plan);
+		return plan;
+	}
+
 	remove(id: string): boolean {
 		const plan = this.read();
 		const before = countItems(plan);

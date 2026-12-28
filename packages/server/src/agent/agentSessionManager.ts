@@ -156,6 +156,7 @@ import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
 import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
+import { LoopGuard } from "./loopGuard";
 import { restorePause, setPaused, waitForResume } from "./sessionPause";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries, liveStateEntries } from "./sessionState";
@@ -524,6 +525,8 @@ function hasInputReservation(entry: Entry): boolean {
 	return entry.preflightReleases.size > 0 || entry.heldReservations.size > 0;
 }
 
+const loopPauses = new WeakMap<AgentSession, EventTarget>();
+
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
 	const state = (liveServer.current?.state.deriveSessionState ?? deriveSessionState)({
@@ -545,7 +548,10 @@ function stateFromEntry(entry: Entry): SessionState {
 		handledCompletionId: receipts()?.handledCompletionBySession[sessionId],
 		cancelledRunId: lifecycle().cancelledRunBySession[sessionId],
 	});
-	if (entry.session.modelHold) state.modelPaused = true;
+	if (entry.session.modelHold) {
+		state.modelPaused = true;
+		if (loopPauses.get(entry.session) === entry.session.modelHold) state.loopPaused = true;
+	}
 	if (isCompacting(entry) || hasInputReservation(entry)) state.settleBusy = true;
 	const input = state.needsInput;
 	if (
@@ -1852,6 +1858,23 @@ async function createParentSessionInternal(
 				generation.excludedSessionExtensionPaths,
 				[
 					((pi) => {
+						const guard = new LoopGuard();
+						pi.on("before_agent_start", () => { guard.reset(); });
+						pi.on("message_start", (event) => {
+							if (event.message.role === "user") guard.reset();
+						});
+						pi.on("tool_result", (event) => {
+							if (!session || session.modelHold || session.agent.signal?.aborted) return;
+							const action = guard.observe(event.toolName, event.input, event.content, event.details, event.isError);
+							if (!action) return;
+							if (action.pause) {
+								setPaused(session, true);
+								const hold = (session as AgentSession).modelHold;
+								if (hold) loopPauses.set(session, hold);
+								scheduleSessionStatePublish(sessionId);
+							}
+							return { content: [...(action.compact ? [] : event.content), { type: "text" as const, text: action.text }] };
+						});
 						pi.on("tool_call", async () => {
 							if (session) await waitForResume(session, session.agent.signal);
 						});
