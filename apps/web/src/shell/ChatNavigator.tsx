@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { useMutedMask } from "../lib";
-import { selectSessionNeedsAttention, selectWorkspaceById, useAppStore } from "../store";
+import { selectSessionState, selectWorkspaceById, useAppStore } from "../store";
 import { type ChatCluster, ChatGroups, tones } from "./layout";
 
 const storageKey = "betterrail.chatGroups.v1";
@@ -32,22 +32,47 @@ function restore(): ChatCluster[] {
 function GroupAttention({ workspaceId, ids }: { workspaceId: string; ids: string[] }) {
 	const t = useT();
 	const mask = useMutedMask(ids);
-	const count = useAppStore(
+	const inputs = useAppStore(
 		(state) =>
-			ids.filter((id, i) => mask[i] !== "1" && selectSessionNeedsAttention(state, workspaceId, id))
-				.length,
+			ids.filter(
+				(id, i) =>
+					mask[i] !== "1" && selectSessionState(state, workspaceId, id)?.needsInput != null,
+			).length,
 	);
-	return count ? (
-		<span
-			role="status"
-			data-testid="group-attention"
-			title={t("r94.attention")}
-			aria-label={`${t("r94.attention")} ${count}`}
-			className="relative rounded-full bg-primary px-4 font-medium text-text-on-primary tabular-nums"
-		>
-			{count}
-		</span>
-	) : null;
+	const done = useAppStore(
+		(state) =>
+			ids.filter((id, i) => {
+				if (mask[i] === "1") return false;
+				const session = selectSessionState(state, workspaceId, id);
+				return session?.completionUnread && session.needsInput === null;
+			}).length,
+	);
+	return (
+		<>
+			{inputs > 0 ? (
+				<span
+					role="status"
+					data-testid="group-input"
+					title={t("r94.input")}
+					aria-label={`${t("r94.input")} ${inputs}`}
+					className="relative rounded-full bg-feedback-info px-4 text-text-on-primary tr-text-label-pill tabular-nums"
+				>
+					{inputs}
+				</span>
+			) : null}
+			{done > 0 ? (
+				<span
+					role="status"
+					data-testid="group-attention"
+					title={t("r94.attention")}
+					aria-label={`${t("r94.attention")} ${done}`}
+					className="relative rounded-full bg-primary px-4 text-text-on-primary tr-text-label-pill tabular-nums"
+				>
+					{done}
+				</span>
+			) : null}
+		</>
+	);
 }
 export function ChatGroupProvider({
 	children,

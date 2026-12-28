@@ -76,7 +76,7 @@ import {
 	selectLayoutToolShowing,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
-	selectSessionNeedsAttention,
+	selectSessionState,
 	selectUnnamedChatFirstPrompts,
 	selectWorkspaceById,
 	selectWorkspaceNavTick,
@@ -132,16 +132,17 @@ import { registerTabCommands } from "./workbenchCommands";
 function ChatTabAttention({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
 	const muted = useChatMuted(sessionId);
 	const translate = useT();
-	const needsAttention = useAppStore((state) =>
-		selectSessionNeedsAttention(state, workspaceId, sessionId),
-	);
+	const signal = useAppStore((state) => {
+		const session = selectSessionState(state, workspaceId, sessionId);
+		return session?.needsInput != null ? "input" : session?.completionUnread ? "done" : null;
+	});
 	if (muted)
 		return (
 			<span title={translate("r94.muted")} data-testid="chat-muted">
 				<RiNotificationOffLine className="size-14" />
 			</span>
 		);
-	return needsAttention ? <AttentionDot /> : null;
+	return signal ? <AttentionDot input={signal === "input"} /> : null;
 }
 
 function PlanSummaryAutoDraft({

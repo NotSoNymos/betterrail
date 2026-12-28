@@ -96,6 +96,8 @@ function Conversation({ workspaceId, sessionId }: Props) {
 	const [failed, setFailed] = useState(false);
 	const [peer, setPeer] = useState("");
 	const [retry, setRetry] = useState(0);
+	const feed = useRef<HTMLDivElement>(null);
+	const pinned = useRef(true);
 	const reader = useRef<HTMLDialogElement>(null);
 	const [full, setFull] = useState(false);
 	const resize = () => {
@@ -111,8 +113,6 @@ function Conversation({ workspaceId, sessionId }: Props) {
 			if (feed.current) feed.current.scrollTop = bottom ? feed.current.scrollHeight : top;
 		});
 	};
-	const feed = useRef<HTMLDivElement>(null);
-	const pinned = useRef(true);
 	useEffect(
 		() => subscribeThread(workspaceId, sessionId, setLines, setFailed),
 		[workspaceId, sessionId, generation, retry],
