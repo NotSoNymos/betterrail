@@ -40,3 +40,24 @@ jobs:
       - run: bun test packages/server/src/agent/sessionPause.test.ts packages/server/src/host/reviewScope.test.ts packages/server/src/host/planReview.test.ts
       - run: bun test packages/server/src/agent/agentSessionManager.test.ts -t "model pause|plan review visibility"
       - run: bun test packages/server/src/agent/requestReviewTool.test.ts packages/server/src/todos/reviewFlow.test.ts packages/server/src/host/changesRequestedClear.test.ts
+
+  chat-regressions:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'betterrail/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun x playwright install chromium
+      - name: Check chat navigation, reading position, focus and narrow layouts
+        run: >-
+          bun run e2e --project=chromium
+          e2e/betterrail-r8.spec.ts e2e/chat-scroll.spec.ts
+          e2e/chat-scroll-stream-mount.spec.ts e2e/ask-keyboard.spec.ts
+          e2e/composer-island.spec.ts e2e/session-insights.spec.ts
+          --grep 'chat groups, warm tabs|across a tab switch|restoring a reading position|restored tab switch|tab-return streaming|after a tab switch|a working turn rides|a card row previews|a collapsed island with four bubbles|Insights link'

@@ -11,9 +11,11 @@ import {
 	forwardRef,
 	type RefCallback,
 	useCallback,
+	useContext,
 	useEffect,
 	useImperativeHandle,
 	useInsertionEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -33,6 +35,7 @@ import {
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport, respondToTool } from "@/transport";
+import { PageRetention } from "../lib";
 import { ActivityBreadcrumbTrail, activityBreadcrumbHeight } from "./activityBreadcrumbs";
 import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import { locateChatRow, locateToolItem } from "./chatLocation";
@@ -688,6 +691,12 @@ const ChatTranscript = forwardRef<
 		[runtime.turns, runtime.toolResponses, runtime.toolResults, toolRegistry],
 	);
 	const awaitingToolCallId = awaitingToolCallIdOf(runtime.hostState);
+	const retain = useContext(PageRetention);
+	const canRetain =
+		followState === "following" && !isStreaming && !awaitingToolCallId && !modalOpen;
+	useLayoutEffect(() => {
+		retain?.(canRetain);
+	}, [retain, canRetain]);
 	const dockedCall = useMemo(
 		() =>
 			dockedInteraction(

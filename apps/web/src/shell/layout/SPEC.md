@@ -410,4 +410,4 @@ The renderer is one submodule behind `index.ts`; its files are internal and impo
 
 ## BetterRail R8
 
-The shell supplies chat group membership by session ID. Center strips project groups into visual order, retain original indexes for layout moves and keep the selected member visible on collapse. A center pane keeps up to four chat or plan bodies via React Activity. Closing a tab removes its body.
+The shell supplies chat group membership by session ID. Center strips project groups into visual order, retain original indexes for layout moves and keep the selected member visible on collapse. A center pane keeps up to four chat or plan bodies via React Activity. Keep settled pages following the live edge. Detached history, interactive questions and streaming views use normal restoration. Switching to another kind of resource releases cached bodies and their overlays. Closing a tab removes its body.

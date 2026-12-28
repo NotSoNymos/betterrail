@@ -135,7 +135,7 @@ export function ChatHeader({
 			/>
 			{island}
 			<div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-8 pr-8 pl-12">
-				{intercom}
+				{intercom ? <div className={island ? "@max-sm:hidden" : "contents"}>{intercom}</div> : null}
 				{stats ? (
 					<div
 						data-testid="session-stats"

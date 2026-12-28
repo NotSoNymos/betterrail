@@ -206,7 +206,7 @@
 	"chat.composer.mode.steer": "Steer",
 	"chat.composer.mode.steerMeaning": "delivers at the agent's next step",
 	"chat.composer.noTemplates": "No prompt templates yet — add starters in Settings → Templates",
-	"chat.composer.pause": "Pause agent",
+	"chat.composer.pause": "Pause before the next model request",
 	"chat.composer.pauseFailed": "Could not change pause state",
 	"chat.composer.paused": "Paused · New tools and model requests are on hold",
 	"chat.composer.placeholder": "Message…",

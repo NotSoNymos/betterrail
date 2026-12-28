@@ -13,12 +13,13 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { type LayoutAttention, readLayoutSelection, tupleKey } from "../../lib";
+import { type LayoutAttention, PageRetention, readLayoutSelection, tupleKey } from "../../lib";
 import {
 	canPlaceLayoutTab,
 	collectCenterGroups,
@@ -50,24 +51,38 @@ function createPageContainer() {
 	return node;
 }
 
-function WarmPage({ active, children }: { active: boolean; children: ReactNode }) {
+function WarmPage({
+	active,
+	cache,
+	children,
+}: {
+	active: boolean;
+	cache: boolean;
+	children: ReactNode;
+}) {
+	const [retain, setRetain] = useState(true);
 	const [container] = useState(createPageContainer);
 	const attach = useCallback(
 		(slot: HTMLDivElement | null) => {
 			if (!container || !slot) return;
 			slot.appendChild(container);
-			return () => container.remove();
 		},
 		[container],
 	);
+	useLayoutEffect(() => {
+		if (!active) container?.remove();
+	}, [active, container]);
 	if (!container) return active ? children : null;
 	return (
 		<>
-			{active ? <div className="contents" ref={attach} /> : null}
-			{createPortal(
-				<Activity mode={active ? "visible" : "hidden"}>{children}</Activity>,
-				container,
-			)}
+			<div className="contents" ref={active ? attach : undefined} />
+			{(active || (cache && retain)) &&
+				createPortal(
+					<PageRetention.Provider value={setRetain}>
+						<Activity mode={active ? "visible" : "hidden"}>{children}</Activity>
+					</PageRetention.Provider>,
+					container,
+				)}
 		</>
 	);
 }
@@ -196,7 +211,7 @@ export const CenterGroupView = memo(function CenterGroupView({
 				{group.tabs
 					.filter((tab) => visibleIds.includes(tab.id))
 					.map((tab) => (
-						<WarmPage key={tab.id} active={tab.id === selected?.id}>
+						<WarmPage key={tab.id} cache={!!current} active={tab.id === selected?.id}>
 							<GroupTabBody
 								tab={tab}
 								renderTabBody={shared.renderTabBody}
