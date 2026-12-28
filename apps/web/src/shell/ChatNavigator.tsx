@@ -120,7 +120,7 @@ export function ChatNavigator() {
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="flex max-h-[60vh] w-[min(22rem,92vw)] flex-col gap-8 p-8"
+				className="flex max-h-[min(60vh,var(--radix-popover-content-available-height))] w-[min(22rem,92vw)] flex-col gap-8 p-8"
 			>
 				<ChatList close={() => setOpen(false)} />
 			</PopoverContent>

@@ -32,7 +32,7 @@ export function Intercom({ workspaceId, sessionId }: Props) {
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="flex max-h-[75dvh] w-[min(29rem,92vw)] flex-col gap-8 overflow-hidden p-12"
+				className="flex max-h-[min(75dvh,var(--radix-popover-content-available-height))] w-[min(29rem,92vw)] flex-col gap-8 overflow-hidden p-12"
 			>
 				<Conversation key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
 			</PopoverContent>

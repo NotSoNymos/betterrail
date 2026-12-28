@@ -298,10 +298,11 @@ test("failed output capture reports unavailable without retrying a successful mu
 	}
 });
 
-test("registers the seven todo tools", () => {
+test("registers the eight todo tools", () => {
 	expect([...tools.keys()].sort()).toEqual([
 		"todo_add",
 		"todo_list",
+		"todo_move",
 		"todo_plan_summary",
 		"todo_promote",
 		"todo_remove",

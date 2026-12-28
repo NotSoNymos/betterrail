@@ -1801,17 +1801,20 @@ async function createParentSessionInternal(
 	const toolResponseWaiters = createToolResponseWaiters(() =>
 		scheduleSessionStatePublish(sessionId),
 	);
+	const guard = new LoopGuard();
 	const mcpHost = createMcpSessionHost({
 		policy: () => mcpPolicyResolver(workspaceId),
 		onCommandSettled: scheduleMcpStatusRefresh,
-		askForToolCall: (toolCallId, input, title, choices, signal) =>
-			selectForToolCall(
+		askForToolCall: (toolCallId, input, title, choices, signal) => {
+			guard.reset();
+			return selectForToolCall(
 				sessionId,
 				{ toolCallId, toolInput: projectImages(input, sessionId) as Record<string, unknown> },
 				title,
 				choices,
 				signal ? { signal } : undefined,
-			),
+			);
+		},
 		grantTool: (server, target, tool) => {
 			try {
 				mcpToolGrantWriter(workspaceId, server, target, tool);
@@ -1859,7 +1862,6 @@ async function createParentSessionInternal(
 				generation.excludedSessionExtensionPaths,
 				[
 					((pi) => {
-						const guard = new LoopGuard();
 						pi.on("before_agent_start", () => {
 							guard.reset();
 						});
