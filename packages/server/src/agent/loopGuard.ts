@@ -13,6 +13,36 @@ function digest(value: unknown): string | undefined {
 	}
 }
 
+function waitOperation(tool: string, input: unknown): boolean {
+	const proxy = /^mcp(?:__[^\s]+)?$/i.test(tool) && !tool.match(/^mcp__.+?__.+/i);
+	const operation =
+		proxy && input && typeof input === "object" && "tool" in input && typeof input.tool === "string"
+			? input.tool
+			: tool.replace(/^mcp__.+?__/i, "");
+	const words = operation
+		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+		.toLowerCase()
+		.split(/[^a-z0-9]+/);
+	if (words.some((word) => ["wait", "await", "poll", "sleep", "watch"].includes(word))) return true;
+	return (
+		words.some((word) => ["status", "progress", "state"].includes(word)) &&
+		words.some((word) =>
+			[
+				"job",
+				"build",
+				"task",
+				"run",
+				"process",
+				"workflow",
+				"pipeline",
+				"operation",
+				"command",
+				"compilation",
+			].includes(word),
+		)
+	);
+}
+
 export class LoopGuard {
 	private readonly history: string[] = [];
 
@@ -21,7 +51,7 @@ export class LoopGuard {
 	}
 
 	observe(tool: string, input: unknown, content: unknown, details: unknown, failed: boolean) {
-		const key = /(^|[._-])(wait|poll|sleep|watch)([._-]|$)/i.test(tool)
+		const key = waitOperation(tool, input)
 			? undefined
 			: digest([tool, input, content, details, failed]);
 		if (!key) {

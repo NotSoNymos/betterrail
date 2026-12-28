@@ -31,3 +31,33 @@ test("periodic sequence, changes, waits and isolation", () => {
 	guard.reset();
 	expect(guard.observe("read", {}, "x", null, false)).toBeUndefined();
 });
+
+test("long compilation polls never accumulate toward a pause, even across a timeout", () => {
+	for (const [tool, input] of [
+		["job_await", { id: "build" }],
+		["mcp__build__job_await", { id: "build" }],
+		["mcp__build", { tool: "job_await", args: { id: "build" } }],
+		["mcp__build", { tool: "jobAwait", args: { id: "build" } }],
+		["mcp__build__get_job_status", { id: "build" }],
+		["mcp__build__pipeline.progress", { id: "build" }],
+	] as const) {
+		const guard = new LoopGuard();
+		for (let i = 0; i < 100; i++)
+			expect(guard.observe(tool, input, "compiling", {}, i === 50)).toBeUndefined();
+		expect(guard.observe(tool, input, "finished", {}, false)).toBeUndefined();
+	}
+});
+
+test("a poll breaks mixed cycles without exempting ordinary reads or a server named watch", () => {
+	const guard = new LoopGuard();
+	for (let i = 0; i < 20; i++) {
+		expect(guard.observe("read", {}, "same", {}, false)).toBeUndefined();
+		expect(guard.observe("mcp__build", { tool: "job_await" }, "same", {}, false)).toBeUndefined();
+	}
+	for (const tool of ["mcp__watch__read", "todo_list", "mcp__build__get_context"]) {
+		const calls = Array.from({ length: 7 }, () =>
+			guard.observe(tool, { tool: "job_await" }, "same", {}, false),
+		);
+		expect(calls.at(-1)?.pause).toBe(true);
+	}
+});

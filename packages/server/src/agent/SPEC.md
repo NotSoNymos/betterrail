@@ -2395,4 +2395,4 @@ hold. No Codex admission slot is acquired by a request waiting on this hold.
 
 ## BetterRail R8
 
-Each session compares at most 56 result fingerprints over periods 1–8. User input resets history. A seventh identical cycle uses the ordinary model hold. The original tool executes, so the guard cannot undo side effects. Intercom reads only the attached session’s current branch and projects a bounded set of sent and received message fields.
+Each session compares at most 56 result fingerprints over periods 1–8. User input, interactive MCP approvals and recognized wait / job status operations reset history. Resolve namespace proxies through the tool field. A seventh identical cycle uses the ordinary model hold. The original tool executes, so the guard cannot undo side effects. Intercom reads only the attached session’s current branch and projects a bounded set of sent and received message fields.
