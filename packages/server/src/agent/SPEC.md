@@ -2392,3 +2392,7 @@ Pi's ordinary transport and provider retry rules otherwise stay intact.
 The live AgentSession owns one ephemeral hold. Each stream rechecks it on wake.
 Releasing it never submits input. Stop cancels through Pi and agent_settled clears the
 hold. No Codex admission slot is acquired by a request waiting on this hold.
+
+## BetterRail R8
+
+Each session compares at most 56 result fingerprints over periods 1–8. User input, interactive MCP approvals and recognized wait / job status operations reset history. Resolve namespace proxies through the tool field. A seventh identical cycle uses the ordinary model hold. The original tool executes, so the guard cannot undo side effects. Intercom reads only the attached session’s current branch and projects a bounded set of sent and received message fields.

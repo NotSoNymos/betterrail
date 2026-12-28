@@ -10,8 +10,8 @@ tags: [pi-extension, todos]
 
 ## Responsibility
 
-The seven `pi` custom tools that expose the backlog to the agent — `todo_list`, `todo_add`,
-`todo_update`, `todo_promote`, `todo_remove`, `todo_write`, `todo_plan_summary`. Each is a **thin
+The eight `pi` custom tools that expose the backlog to the agent — `todo_list`, `todo_add`,
+`todo_update`, `todo_move`, `todo_promote`, `todo_remove`, `todo_write`, `todo_plan_summary`. Each is a **thin
 wrapper** over `core/`: a TypeBox `parameters` schema, an `execute` that calls one `TodoStore` method
 against `ctx.cwd`, and a `textResult`/`errorResult` return.
 The finite-vocabulary `status` param derives its enum from the `core/` tuple via `shared.ts`'s

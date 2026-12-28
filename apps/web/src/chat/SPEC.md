@@ -2750,3 +2750,7 @@ the lifecycle assertable.
 
 On v149+ hosts the streaming composer shows Pause or Play beside Stop. The icon reflects
 the host's session state, and each click sends one control request for that run.
+
+## BetterRail R8
+
+The Intercom popover subscribes only while open. Its RPC returns the active branch’s recent text and reply links. The latest message is a quotation, not an inferred verdict. TODO snapshots use connection generation, workspace and session, up to 16 entries, with authoritative background refresh.

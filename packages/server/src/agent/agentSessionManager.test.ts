@@ -6484,6 +6484,41 @@ test.each(["resume", "stop"])(
 	},
 );
 
+test("model pause catches repeated reads before an eighth provider request", async () => {
+	const cwd = tmpCwd("loop-");
+	const path = join(cwd, "repeated.txt");
+	writeFileSync(path, "UNCHANGED");
+	const { sessionId } = await createSession({
+		cwd,
+		workspaceId: "ws-loop",
+		model: toWireModel(fauxA.getModel()),
+	});
+	let resumed = false;
+	fauxA.setResponses([
+		...Array.from({ length: 7 }, () => () => fauxAssistantMessage(fauxToolCall("read", { path }))),
+		() => {
+			resumed = true;
+			return fauxAssistantMessage("DONE");
+		},
+	]);
+	const turn = promptSession(sessionId, "repeat");
+	try {
+		for (let i = 0; i < 200 && !resumed && !getSessionState(sessionId).modelPaused; i++)
+			await Bun.sleep(10);
+		const state = getSessionState(sessionId);
+		expect(state.loopPaused).toBe(true);
+		expect(resumed).toBe(false);
+		toggleModelPause(sessionId, state.runId, false);
+		await turn;
+		expect(resumed).toBe(true);
+		expect(getSessionState(sessionId).loopPaused).toBeUndefined();
+	} finally {
+		await abortSession(sessionId, true);
+		await turn.catch(() => {});
+		await removeSession(sessionId);
+	}
+});
+
 test("plan review visibility changes between model requests in one run", async () => {
 	const workspaceId = "ws-plan-review-boundary";
 	let ready = false;

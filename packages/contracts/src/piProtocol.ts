@@ -90,6 +90,7 @@ export type SessionCompletion =
 
 export interface SessionState {
 	modelPaused?: true;
+	loopPaused?: true;
 	execution: "idle" | "running";
 	runId: string | null;
 	needsInput: SessionInputState | null;

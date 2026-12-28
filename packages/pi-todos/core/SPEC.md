@@ -204,3 +204,7 @@ reload.
   mirror** of `@thinkrail/shared`'s `WORKSPACE_CONTEXT_DIR` rather than importing it — the shared constant
   is the host-side source of truth; keep the two in step. `tools/` imports this through the barrel;
   nothing here imports `tools/`.
+
+## BetterRail R8
+
+`TodoStore.move(ids, title)` validates the entire request before one atomic write. Only grouped steps move. Preserve item identity, evidence, status, source order and existing empty groups. Drop newly emptied groups and invalidate a stale summary. Repetition is idempotent.

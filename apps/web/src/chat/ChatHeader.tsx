@@ -108,6 +108,7 @@ export function ChatHeader({
 	items = NO_ITEMS,
 	onOpenContext,
 	menuData,
+	intercom,
 	island,
 }: {
 	stats: SessionStats | null;
@@ -116,6 +117,7 @@ export function ChatHeader({
 	items?: readonly ChatHeaderItem[];
 	onOpenContext?: (() => void) | undefined;
 	menuData?: Readonly<Record<`data-${string}`, string>> | undefined;
+	intercom?: ReactNode;
 	island?: ReactNode;
 }) {
 	const t = useT();
@@ -133,6 +135,7 @@ export function ChatHeader({
 			/>
 			{island}
 			<div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-8 pr-8 pl-12">
+				{intercom ? <div className={island ? "@max-sm:hidden" : "contents"}>{intercom}</div> : null}
 				{stats ? (
 					<div
 						data-testid="session-stats"

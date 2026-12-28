@@ -390,6 +390,7 @@ post-export secret check, redaction, and the provenance of every figure it repor
   tables' `notRun`, `/insights`. Counting `!error` as success once reported a stopped reply's
   `SKILL.md` read as a load and its write as a change with added lines (review of #1417).
 - **The plan is rebuilt from pi-todos calls** (`session.analysis`). On the active branch, in trace order:
+  `todo_move` refreshes group placement from the returned plan without counting a rewrite,
   `todo_write` replaces the plan (steps it leaves out become `removed`), `todo_list` is a snapshot (a
   status first seen there is flagged `snapshot` — an edit the user made in the TODO panel, which is not in
   the session file, so its real time is unknown; a step known only from lists is `listedOnly`), `todo_add`

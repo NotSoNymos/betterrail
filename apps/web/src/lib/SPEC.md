@@ -178,3 +178,5 @@ not this module; the theme-aware highlighter remains app-local.
   default tab names read; the layout-resource identity input is a local structural type); `@pierre/highlights` (the per-file highlighting modules only — never reachable
   through the barrel).
 - **Forbidden:** every app-internal module — this is a leaf.
+
+`PageRetention` lets a page tell its enclosing view when switching away requires the usual unmount and scroll or focus restoration. It owns no session state.

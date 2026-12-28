@@ -441,6 +441,7 @@ export function todoResult(
 	const record = isRecord(details) ? details : {};
 	const none: TodoResult = { kind: "none", items: [], groups: [], paused: [] };
 	switch (name) {
+		case "todo_move":
 		case "todo_write":
 		case "todo_list": {
 			const parsed = isRecord(record.plan)

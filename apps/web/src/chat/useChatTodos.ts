@@ -118,12 +118,25 @@ export interface ChatTodos {
 	reviewAll: () => Promise<{ total: number; alreadyRunning?: boolean }>;
 }
 
+const snapshots = new Map<string, TodoPlan>();
+
+function rememberPlan(key: string, plan: TodoPlan) {
+	snapshots.delete(key);
+	snapshots.set(key, plan);
+	if (snapshots.size > 16) {
+		const oldest = snapshots.keys().next().value;
+		if (oldest !== undefined) snapshots.delete(oldest);
+	}
+}
+
 export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos {
 	const [data, setData] = useState<TodoPlan | null>(null);
+	const [loadedKey, setLoadedKey] = useState("");
 	const [failed, setFailed] = useState(false);
 	const status = useAppStore((state) => state.status);
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const identity = tupleKey("chat-todos", workspaceId, sessionId);
+	const cacheKey = tupleKey(identity, String(connectionGeneration));
 	const currentIdentity = useRef(identity);
 	const readGeneration = useRef(0);
 	const selfListenerRef = useRef<(() => void) | null>(null);
@@ -150,7 +163,8 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 		const load = (reset: boolean) => {
 			const mine = ++readGeneration.current;
 			if (reset) {
-				setData(null);
+				setLoadedKey(cacheKey);
+				setData(snapshots.get(cacheKey) ?? null);
 				setFailed(false);
 			}
 			getTransport()
@@ -162,6 +176,7 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 						isConnectedGeneration(useAppStore.getState(), effectConnectionGeneration) &&
 						live(effectIdentity)
 					) {
+						rememberPlan(cacheKey, plan);
 						setData(plan);
 						setFailed(false);
 					}
@@ -178,8 +193,8 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 					}
 				});
 		};
-		const reset = initializedIdentity.current !== identity;
-		initializedIdentity.current = identity;
+		const reset = initializedIdentity.current !== cacheKey;
+		initializedIdentity.current = cacheKey;
 		load(reset);
 		let refetch: ReturnType<typeof setTimeout> | undefined;
 		const scheduleRefetch = () => {
@@ -222,7 +237,7 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 			unsubscribeReview();
 			unsubscribeReviewFailed();
 		};
-	}, [connectionGeneration, identity, live, sessionId, status, workspaceId]);
+	}, [cacheKey, connectionGeneration, identity, live, sessionId, status, workspaceId]);
 
 	const broadcastWrite = (key: string): void =>
 		signalTodoRefetch(key, selfListenerRef.current ?? undefined);
@@ -271,6 +286,7 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 			return reloadPlan();
 		}
 		if (readGeneration.current !== mine || !live(requestIdentity)) return false;
+		rememberPlan(cacheKey, plan);
 		setData(plan);
 		return true;
 	};
@@ -340,8 +356,8 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 	};
 
 	return {
-		data,
-		failed,
+		data: loadedKey === cacheKey ? data : (snapshots.get(cacheKey) ?? null),
+		failed: loadedKey === cacheKey && failed,
 		add,
 		remove,
 		openPlan,

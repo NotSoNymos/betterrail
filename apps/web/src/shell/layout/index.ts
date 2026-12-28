@@ -7,6 +7,7 @@ export {
 	AuxiliaryRailToolButton,
 } from "./AuxiliaryRail";
 export * from "./auxiliaryPresentation";
+export { type ChatCluster, ChatGroups, tones } from "./chatGroups";
 export * from "./model";
 export * from "./normalized";
 export * from "./presets";

@@ -83,6 +83,7 @@ import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
 import { mentionLookup, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
+import { Intercom } from "./Intercom";
 import { IslandBubbles } from "./IslandBubbles";
 import { awaitingToolCallIdOf } from "./interactionState";
 import { ActivityPreview } from "./LiveActivity";
@@ -152,6 +153,7 @@ export default function ChatView({
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
+	const loopPaused = useAppStore((s) => s.sessions[sessionId]?.hostState?.loopPaused);
 	const modelPaused = useAppStore((s) =>
 		(s.protocolVersion ?? 0) >= MODEL_PAUSE_PROTOCOL_VERSION
 			? !!s.sessions[sessionId]?.hostState?.modelPaused
@@ -1011,6 +1013,15 @@ export default function ChatView({
 		/>
 	);
 	const chrome = [
+		loopPaused ? (
+			<div
+				key="loop"
+				role="status"
+				className="bg-feedback-warning-subtle px-12 py-8 text-text-default tr-text-metadata"
+			>
+				{t("r8.loop")}
+			</div>
+		) : null,
 		<div
 			key="dock"
 			ref={setDockTarget}
@@ -1092,6 +1103,7 @@ export default function ChatView({
 			<div className="relative shrink-0">
 				{cardAtHeader ? floatingResourcesCard : null}
 				<ChatHeader
+					intercom={<Intercom workspaceId={workspaceId} sessionId={sessionId} />}
 					items={headerItems}
 					menuData={headerMenuData}
 					stats={stats}

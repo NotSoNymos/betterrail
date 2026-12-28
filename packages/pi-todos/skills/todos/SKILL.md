@@ -73,7 +73,7 @@ shape `check → result` (or the honest "not verified").
      or the previous step visibly falls back to open.
    - Don't start the next group while the current one has open steps. The one exception: a genuinely
      **blocked** task — record why in the step's `note`, tell the user, and move on to the next group.
-   - Re-read with `todo_list` before choosing each next item, after user input, and before completion.
+   - Read after user input or changes. Reuse the current snapshot until it changes.
      New loose items are appended at the end — take them up (promoted) after the in-progress step. If
      an item you planned is gone, the user dropped it: skip it and do not re-add it.
    - The tool results help you: after a `done` they name the task's next step; when nothing is
@@ -178,6 +178,7 @@ reviewer, not for yourself.
 
 ## Tools
 
+- `todo_move` — pass `ids` and `group` to regroup steps in one call. Do not recreate them.
 - `todo_list` — read the current plan (the source of truth; re-read to catch the user's edits).
 - `todo_add` — add one step (into a `group`, `after` an existing step, or loose when both are omitted;
   leaves the rest untouched).

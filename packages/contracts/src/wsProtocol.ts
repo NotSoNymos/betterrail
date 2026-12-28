@@ -173,7 +173,17 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 150;
+export interface IntercomLine {
+	id: string;
+	peer: string;
+	incoming: boolean;
+	text: string;
+	at: number;
+	replyTo?: string;
+}
+
+export const PROTOCOL_VERSION = 151;
+export const INTERCOM_PROTOCOL_VERSION = 151;
 export const REVIEW_FREQUENCY_PROTOCOL_VERSION = 150;
 export const MODEL_PAUSE_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
@@ -611,6 +621,7 @@ export const WS_METHODS = {
 	sessionAcknowledgeCompletion: "session.acknowledgeCompletion",
 	sessionNudge: "session.nudge",
 	sessionActivityList: "session.activityList",
+	sessionIntercom: "session.intercom",
 	sessionGetMessages: "session.getMessages",
 	subagentList: "subagent.list",
 	subagentSetEnabled: "subagent.setEnabled",
@@ -1497,6 +1508,10 @@ export interface WsMethodMap {
 		result: { disposition: "needs_input" | "queued" | "prompted" };
 	};
 	"session.activityList": { params: Record<string, never>; result: [] };
+	"session.intercom": {
+		params: { sessionId: string; workspaceId: string };
+		result: IntercomLine[];
+	};
 	"session.getMessages": {
 		params: { sessionId: string; workspaceId: string };
 		result: { summary: SessionSummary; messages: TranscriptMessage[] };

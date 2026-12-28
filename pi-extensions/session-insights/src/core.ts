@@ -100,6 +100,7 @@ export interface SubagentRunRecord {
 /** pi-todos' tools, whose calls and results rebuild the plan. */
 export const TODO_TOOLS = [
 	"todo_write",
+	"todo_move",
 	"todo_add",
 	"todo_update",
 	"todo_promote",

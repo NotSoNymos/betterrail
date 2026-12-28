@@ -123,6 +123,7 @@ class PlanTracker {
 		const id = event.id;
 		this.calls += 1;
 		switch (event.tool) {
+			case "todo_move":
 			case "todo_write":
 			case "todo_list": {
 				if (result?.kind !== "plan") break;
