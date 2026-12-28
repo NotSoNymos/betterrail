@@ -214,3 +214,63 @@ test("LAN edge verifies the upstream certificate before passing HTTP", {
 	assert.equal((await fetch(`http://127.0.0.1:${await listen(good)}/healthz`)).status, 204);
 	await assert.rejects(fetch(`http://127.0.0.1:${await listen(wrong)}/healthz`));
 });
+
+test("mobile framing selects chat RPCs only and strips unrelated welcome data", {
+	timeout: 8000,
+}, async (t) => {
+	const { h, c } = await fixture(t);
+	const engine = http.createServer();
+	const wss = new WebSocketServer({ server: engine });
+	const calls = [];
+	wss.on("connection", (ws) => {
+		ws.send(
+			JSON.stringify({
+				channel: "server.welcome",
+				data: { protocolVersion: 151, config: { private: true } },
+			}),
+		);
+		ws.on("message", (raw) => {
+			const msg = JSON.parse(raw.toString());
+			if (!msg.method) return;
+			calls.push(msg.method);
+			ws.send(
+				JSON.stringify({
+					id: msg.id,
+					ok: true,
+					result: { messages: [{ role: "assistant", content: [{ type: "text", text: "hello" }] }] },
+				}),
+			);
+		});
+	});
+	const port = await listen(engine);
+	t.after(() => engine.close());
+	const stop = watchDevices(h, port, () => [{ route: h.route, pin: c.id.pin, mobile: true }]);
+	t.after(stop);
+	await delay(80);
+	const { socket } = await channel({ ...c, mobile: true });
+	function send(id, method) {
+		const payload = Buffer.from(JSON.stringify({ id, method, params: { sessionId: "example" } }));
+		const header = Buffer.alloc(4);
+		header.writeUInt32BE(payload.length);
+		socket.write(header);
+		socket.write(payload);
+	}
+	async function take(n) {
+		let value = socket.read(n);
+		while (!value) {
+			await once(socket, "readable");
+			value = socket.read(n);
+		}
+		return value;
+	}
+	async function read() {
+		return JSON.parse((await take((await take(4)).readUInt32BE())).toString());
+	}
+	assert.deepEqual((await read()).data, { protocolVersion: 151 });
+	send("m1", "session.getMessages");
+	assert.equal((await read()).result.messages[0].content, "hello");
+	const closed = once(socket, "close");
+	send("m2", "terminal.create");
+	await closed;
+	assert.deepEqual(calls, ["session.getMessages"]);
+});

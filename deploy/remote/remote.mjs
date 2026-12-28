@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import qrcode from "qrcode-generator";
 import { gateway } from "./gateway.mjs";
+import { serveMobile } from "./mobile.mjs";
 import {
 	channel,
 	clientMux,
@@ -74,9 +75,18 @@ export async function enroll(config, inv, confirm, store) {
 			signal: ac.signal,
 		});
 		await readProof(socket, secret);
-		if (!(await confirm(code(peer), ac.signal)) || socket.destroyed || Date.now() >= expires)
+		if (
+			!(await confirm(code(peer), ac.signal, socket.alpnProtocol === "br-mobile/1")) ||
+			socket.destroyed ||
+			Date.now() >= expires
+		)
 			throw new Error("Not confirmed");
-		store({ pin: peer, route: routeFor(secret), created: new Date().toISOString() });
+		store({
+			mobile: socket.alpnProtocol === "br-mobile/1",
+			pin: peer,
+			route: routeFor(secret),
+			created: new Date().toISOString(),
+		});
 		socket.write("OK");
 		await readProof(socket, "ACK");
 	} finally {
@@ -154,12 +164,16 @@ export function watchDevices(config, port, load) {
 				ac.abort();
 				active.delete(pin);
 			}
-		for (const { pin, route } of records) {
+		for (const { pin, route, mobile } of records) {
 			if (active.has(pin) || !isKey(pin) || !isKey(route)) continue;
 			const ac = new AbortController();
 			active.set(pin, ac);
 			void maintain({ ...config, pin, route, signal: ac.signal }, (socket) =>
-				serveEngine(socket, port),
+				mobile
+					? socket.alpnProtocol === "br-mobile/1"
+						? serveMobile(socket, port)
+						: socket.destroy()
+					: serveEngine(socket, port),
 			);
 		}
 	}
@@ -194,12 +208,12 @@ async function main([cmd, arg, extra]) {
 			const attempt = enroll(
 				config,
 				inv,
-				async (expected, signal) => {
+				async (expected, signal, mobile) => {
 					const answer = await question(
-						"Full access. Enter the 12 characters shown on your device to approve: ",
+						`${mobile ? "Mobile: chats and agent control. " : "Full browser access. "}Enter the 12 characters shown on your device to approve: `,
 						signal,
 					);
-					return answer === expected;
+					return answer.replaceAll(" ", "") === expected;
 				},
 				(record) => save(devicePath(record.pin), record),
 			);

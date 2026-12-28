@@ -4,7 +4,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/.local/opt/betterrail-remote
+WorkingDirectory=%h/.local/opt/betterrail-r9/deploy/remote
 ExecStart=/usr/bin/node remote.mjs host 24242
 Restart=on-failure
 RestartSec=5

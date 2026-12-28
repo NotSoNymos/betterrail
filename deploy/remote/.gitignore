@@ -3,3 +3,4 @@ host_token
 node_modules/
 lan.key
 lan.crt
+compose.local.yaml

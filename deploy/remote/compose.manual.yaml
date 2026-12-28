@@ -1,0 +1,22 @@
+# Copy to compose.local.yaml. Edit only this local copy.
+x-domain: &domain relay.example.org
+x-mail: &mail admin@example.org
+
+services:
+  relay:
+    user: "1000:1000"
+    networks: [proxy]
+    environment:
+      VIRTUAL_HOST: *domain
+      VIRTUAL_PORT: "8080"
+      VIRTUAL_PROTO: http
+      LETSENCRYPT_HOST: *domain
+      LETSENCRYPT_EMAIL: *mail
+      ACME_HOST: *domain
+      ACME_EMAIL: *mail
+      HTTPS_METHOD: redirect
+
+networks:
+  proxy:
+    external: true
+    name: nginx-proxy

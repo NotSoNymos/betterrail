@@ -49,7 +49,7 @@ export function endpoint(url) {
 		throw new Error("Expected wss://relay.example.org");
 	return u.origin;
 }
-export function channel({ url, route, id, token, pin, signal, ca }) {
+export function channel({ url, route, id, token, pin, signal, ca, mobile = false }) {
 	const host = !!token;
 	const headers = { "X-BR-Route": route };
 	if (host) headers.Authorization = `Bearer ${token}`;
@@ -86,7 +86,7 @@ export function channel({ url, route, id, token, pin, signal, ca }) {
 			const stream = createWebSocketStream(ws);
 			stream.on("error", stop);
 			const opts = {
-				ALPNProtocols: ["h2"],
+				ALPNProtocols: host ? ["br-mobile/1", "h2"] : mobile ? ["br-mobile/1"] : ["h2"],
 				key: id.key,
 				cert: id.cert,
 				minVersion: "TLSv1.3",
