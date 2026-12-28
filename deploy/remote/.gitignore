@@ -1,0 +1,5 @@
+.env
+host_token
+node_modules/
+lan.key
+lan.crt

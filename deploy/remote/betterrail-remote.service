@@ -1,0 +1,16 @@
+[Unit]
+Description=BetterRail paired remote access
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/opt/betterrail-remote
+ExecStart=/usr/bin/node remote.mjs host 24242
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=default.target

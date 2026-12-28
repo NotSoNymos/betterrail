@@ -1,0 +1,14 @@
+services:
+  relay:
+    ports:
+      - "${RELAY_LAN_IP:?set private address}:18080:8080"
+    environment:
+      RELAY_LAN_TLS: "1"
+    secrets: [lan_crt, lan_key]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('https').get({host:'127.0.0.1',port:8080,path:'/healthz',servername:'relay.internal',ca:require('fs').readFileSync('/run/secrets/lan_crt')},r=>process.exit(r.statusCode===204?0:1))"]
+secrets:
+  lan_key:
+    file: ./lan.key
+  lan_crt:
+    file: ./lan.crt

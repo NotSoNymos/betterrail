@@ -1,0 +1,16 @@
+services:
+  relay:
+    networks: [proxy]
+    environment:
+      VIRTUAL_HOST: ${RELAY_DOMAIN:?set RELAY_DOMAIN}
+      VIRTUAL_PORT: "8080"
+      VIRTUAL_PROTO: http
+      LETSENCRYPT_HOST: ${RELAY_DOMAIN}
+      ACME_HOST: ${RELAY_DOMAIN}
+      LETSENCRYPT_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+      ACME_EMAIL: ${ACME_EMAIL}
+      HTTPS_METHOD: redirect
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK}
