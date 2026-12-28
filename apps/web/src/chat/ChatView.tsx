@@ -60,7 +60,6 @@ import {
 } from "@/transport";
 import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
-import { Intercom } from "./Intercom";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
 import {
@@ -84,6 +83,7 @@ import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
 import { mentionLookup, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
+import { Intercom } from "./Intercom";
 import { IslandBubbles } from "./IslandBubbles";
 import { awaitingToolCallIdOf } from "./interactionState";
 import { ActivityPreview } from "./LiveActivity";
@@ -1013,7 +1013,15 @@ export default function ChatView({
 		/>
 	);
 	const chrome = [
-		loopPaused ? <div key="loop" role="status" className="bg-feedback-warning-subtle px-12 py-8 text-text-default tr-text-metadata">{t("r8.loop")}</div> : null,
+		loopPaused ? (
+			<div
+				key="loop"
+				role="status"
+				className="bg-feedback-warning-subtle px-12 py-8 text-text-default tr-text-metadata"
+			>
+				{t("r8.loop")}
+			</div>
+		) : null,
 		<div
 			key="dock"
 			ref={setDockTarget}

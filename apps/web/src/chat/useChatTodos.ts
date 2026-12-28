@@ -122,7 +122,7 @@ const snapshots = new Map<string, TodoPlan>();
 
 function rememberPlan(key: string, plan: TodoPlan) {
 	snapshots.delete(key);
-	snapshots.set(key,plan);
+	snapshots.set(key, plan);
 	if (snapshots.size > 16) {
 		const oldest = snapshots.keys().next().value;
 		if (oldest !== undefined) snapshots.delete(oldest);
@@ -131,7 +131,7 @@ function rememberPlan(key: string, plan: TodoPlan) {
 
 export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos {
 	const [data, setData] = useState<TodoPlan | null>(null);
-	const [loadedKey,setLoadedKey] = useState("");
+	const [loadedKey, setLoadedKey] = useState("");
 	const [failed, setFailed] = useState(false);
 	const status = useAppStore((state) => state.status);
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
@@ -287,7 +287,7 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 		}
 		if (readGeneration.current !== mine || !live(requestIdentity)) return false;
 		rememberPlan(cacheKey, plan);
-						setData(plan);
+		setData(plan);
 		return true;
 	};
 
@@ -356,7 +356,7 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 	};
 
 	return {
-		data: loadedKey === cacheKey ? data : snapshots.get(cacheKey) ?? null,
+		data: loadedKey === cacheKey ? data : (snapshots.get(cacheKey) ?? null),
 		failed: loadedKey === cacheKey && failed,
 		add,
 		remove,

@@ -361,7 +361,6 @@ export class TodoStore {
 		const empty = new Set(plan.groups.filter((g) => !g.todos.length));
 		for (const group of plan.groups) {
 			if (group !== target) group.todos = group.todos.filter((t) => !wanted.has(t.id));
-
 		}
 		target.todos.push(...moving.filter((t) => !target.todos.includes(t)));
 		if (!matches.length) plan.groups.push(target);

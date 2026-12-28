@@ -24,8 +24,16 @@ import { type LocalKeys, useLocalKeys } from "@thinkrail/ui/local-keys";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import { ChatGroups, GroupActions, GroupChip, orderChats, tones } from "./chatGroups";
-import { Fragment, memo, useContext, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+	Fragment,
+	memo,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { LOCAL_KEY_DEFAULTS } from "../../keybindings";
 import { chatLabel, DOUBLE_CLICK_SETTLE_MS, type LayoutAttention, tupleKey } from "../../lib";
 import {
@@ -36,6 +44,7 @@ import {
 	railEntryFrameClass,
 	railTooltipSide,
 } from "./AuxiliaryRail";
+import { ChatGroups, GroupActions, GroupChip, orderChats, tones } from "./chatGroups";
 import {
 	isLayoutUnavailable,
 	type LayoutGroupLocation,
@@ -204,8 +213,12 @@ export const TabStrip = memo(function TabStrip({
 	}, [overflowing]);
 
 	const clusters = useContext(ChatGroups);
-	const rows = orderChats(tabs, location.area==="center" ? clusters?.groups??[] : [], selectedId);
-	const visible = rows.filter(row=>!row.hidden);
+	const rows = orderChats(
+		tabs,
+		location.area === "center" ? (clusters?.groups ?? []) : [],
+		selectedId,
+	);
+	const visible = rows.filter((row) => !row.hidden);
 	const selectAt = (index: number) => {
 		const tab = visible[index]?.tab;
 		if (!tab) return;
@@ -244,83 +257,86 @@ export const TabStrip = memo(function TabStrip({
 						scroller.current.scrollLeft += event.deltaY;
 					}}
 				>
-					{rows.map(({tab,index,group,header,count,hidden}) => (
+					{rows.map(({ tab, index, group, header, count, hidden }) => (
 						<Fragment key={tab.id}>
-						{group && header ? <GroupChip group={group} count={count}/> : null}
-						{hidden ? null : <WorkbenchTab
-							tint={group?tones[group.color]?.[0]:undefined}
-							key={tab.id}
-							tab={tab}
-							index={index}
-							reorderIndexes={{
-								previous: index > 0 ? index - 1 : undefined,
-								next: index < tabs.length - 1 ? index + 1 : undefined,
-							}}
-							location={location}
-							readAttention={readAttention}
-							selectionEpochRef={selectionEpochRef}
-							active={tab.id === selectedId}
-							preview={tab.id === previewId}
-							document={document}
-							maxSideGroups={maxSideGroups}
-							maxBottomGroups={maxBottomGroups}
-							register={(node) => {
-								if (node) tabRefs.current.set(tab.id, node);
-								else tabRefs.current.delete(tab.id);
-							}}
-							onSelect={selectTab}
-							onClose={() => closeTab(tab)}
-							onApply={applyResult}
-							onFocusAdjacentGroup={onFocusAdjacentGroup}
-							onHideSide={onHideSide}
-							onRevealTool={onRevealTool}
-							onRenameChat={onRenameChat}
-							registerChatRename={registerChatRename}
-							{...(chatFirstPrompts ? { chatFirstPrompts } : {})}
-							{...(chatActions ? { chatActions } : {})}
-							{...(fileReveal ? { fileReveal } : {})}
-							canFocusAdjacentGroup={canFocusAdjacentGroup}
-							renderTabAdornment={renderTabAdornment}
-							worktreePath={worktreePath}
-							draggingTab={draggingTab}
-							panelId={panelId}
-							{...(splitGeometry ? { splitGeometry } : {})}
-							onKeyDown={(event) => {
-								const position=visible.findIndex(r=>r.tab.id===tab.id);
-								const local = keys.match(event.nativeEvent);
-								const twin = twinArrow(local);
-								const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-								const key = twin ?? (local === null && plain ? event.key : null);
-								if (local === "tabs.moveBefore") {
-									event.preventDefault();
-									if (index > 0) {
-										const moved = moveTabToGroup(document, tab, location, index - 1);
-										if (!isLayoutUnavailable(moved)) applyResult(moved);
-									}
-								} else if (local === "tabs.moveAfter") {
-									event.preventDefault();
-									if (index < tabs.length - 1) {
-										const moved = moveTabToGroup(document, tab, location, index + 1);
-										if (!isLayoutUnavailable(moved)) applyResult(moved);
-									}
-								} else if (local === "tabs.close") {
-									event.preventDefault();
-									closeTab(tab);
-								} else if (key === "ArrowLeft") {
-									event.preventDefault();
-									selectAt(position === 0 ? visible.length - 1 : position - 1);
-								} else if (key === "ArrowRight") {
-									event.preventDefault();
-									selectAt(position === visible.length - 1 ? 0 : position + 1);
-								} else if (key === "Home") {
-									event.preventDefault();
-									selectAt(0);
-								} else if (key === "End") {
-									event.preventDefault();
-									selectAt(visible.length - 1);
-								}
-							}}
-						/>}
+							{group && header ? <GroupChip group={group} count={count} /> : null}
+							{hidden ? null : (
+								<WorkbenchTab
+									tint={group ? tones[group.color]?.[0] : undefined}
+									key={tab.id}
+									tab={tab}
+									index={index}
+									reorderIndexes={{
+										previous: index > 0 ? index - 1 : undefined,
+										next: index < tabs.length - 1 ? index + 1 : undefined,
+									}}
+									location={location}
+									readAttention={readAttention}
+									selectionEpochRef={selectionEpochRef}
+									active={tab.id === selectedId}
+									preview={tab.id === previewId}
+									document={document}
+									maxSideGroups={maxSideGroups}
+									maxBottomGroups={maxBottomGroups}
+									register={(node) => {
+										if (node) tabRefs.current.set(tab.id, node);
+										else tabRefs.current.delete(tab.id);
+									}}
+									onSelect={selectTab}
+									onClose={() => closeTab(tab)}
+									onApply={applyResult}
+									onFocusAdjacentGroup={onFocusAdjacentGroup}
+									onHideSide={onHideSide}
+									onRevealTool={onRevealTool}
+									onRenameChat={onRenameChat}
+									registerChatRename={registerChatRename}
+									{...(chatFirstPrompts ? { chatFirstPrompts } : {})}
+									{...(chatActions ? { chatActions } : {})}
+									{...(fileReveal ? { fileReveal } : {})}
+									canFocusAdjacentGroup={canFocusAdjacentGroup}
+									renderTabAdornment={renderTabAdornment}
+									worktreePath={worktreePath}
+									draggingTab={draggingTab}
+									panelId={panelId}
+									{...(splitGeometry ? { splitGeometry } : {})}
+									onKeyDown={(event) => {
+										const position = visible.findIndex((r) => r.tab.id === tab.id);
+										const local = keys.match(event.nativeEvent);
+										const twin = twinArrow(local);
+										const plain =
+											!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+										const key = twin ?? (local === null && plain ? event.key : null);
+										if (local === "tabs.moveBefore") {
+											event.preventDefault();
+											if (index > 0) {
+												const moved = moveTabToGroup(document, tab, location, index - 1);
+												if (!isLayoutUnavailable(moved)) applyResult(moved);
+											}
+										} else if (local === "tabs.moveAfter") {
+											event.preventDefault();
+											if (index < tabs.length - 1) {
+												const moved = moveTabToGroup(document, tab, location, index + 1);
+												if (!isLayoutUnavailable(moved)) applyResult(moved);
+											}
+										} else if (local === "tabs.close") {
+											event.preventDefault();
+											closeTab(tab);
+										} else if (key === "ArrowLeft") {
+											event.preventDefault();
+											selectAt(position === 0 ? visible.length - 1 : position - 1);
+										} else if (key === "ArrowRight") {
+											event.preventDefault();
+											selectAt(position === visible.length - 1 ? 0 : position + 1);
+										} else if (key === "Home") {
+											event.preventDefault();
+											selectAt(0);
+										} else if (key === "End") {
+											event.preventDefault();
+											selectAt(visible.length - 1);
+										}
+									}}
+								/>
+							)}
 						</Fragment>
 					))}
 					{acceptsAppend ? (
@@ -676,7 +692,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 				? `tab-${tab.tool}`
 				: "editor-tab";
 	return (
-		<ContextMenu>
+		<ContextMenu modal={tab.kind !== "chat" || location.area !== "center"}>
 			<ContextMenuTrigger asChild onKeyDown={openContextMenuFromKeyboard}>
 				<div
 					ref={setDragRef}
@@ -768,7 +784,9 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 					event.preventDefault();
 				}}
 			>
-				{tab.kind==="chat" && location.area==="center" ? <GroupActions sessionId={tab.sessionId}/> : null}
+				{tab.kind === "chat" && location.area === "center" ? (
+					<GroupActions sessionId={tab.sessionId} />
+				) : null}
 				<TabMenuItems
 					context={{
 						document,

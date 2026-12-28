@@ -43,7 +43,6 @@ import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
 import { revealInFileManager } from "../panels/fileTreeActions";
-import { ChatGroupProvider, ChatNavigator } from "./ChatNavigator";
 import { startChatInTab } from "../panels/openChat";
 import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
@@ -85,6 +84,7 @@ import {
 	workspaceName,
 } from "../store";
 import { errorText, getTransport } from "../transport";
+import { ChatGroupProvider, ChatNavigator } from "./ChatNavigator";
 import {
 	currentChatDestination,
 	hydrateChatResource,
@@ -1121,103 +1121,103 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				/>
 			))}
 			<ChatGroupProvider>
-			<Workbench
-				workspaceId={workspaceId}
-				worktreePath={workspace?.worktreePath ?? ""}
-				document={rendered.document}
-				attention={rendered.attention}
-				maxSideGroups={layoutPreferences.maxSideGroups}
-				maxBottomGroups={layoutPreferences.maxBottomGroups}
-				projectionEpoch={projectionEpoch}
-				{...(focusRequest ? { focusRequest } : {})}
-				registerTabCommands={registerTabCommands}
-				chromeShortcuts={chromeShortcuts}
-				leftRailItems={railItems}
-				renderTabBody={renderTabBody}
-				renderTabAdornment={renderTabAdornment}
-				{...(fileReveal ? { fileReveal } : {})}
-				renderToolBody={renderToolBody}
-				renderEmptyCenter={renderEmptyCenter}
-				renderCenterActions={renderCenterActions}
-				onCommit={commit}
-				onAttentionChange={changeAttention}
-				onUserNavigation={() => useAppStore.getState().noteNavigation(workspaceId)}
-				readNavigationTick={() => selectWorkspaceNavTick(useAppStore.getState(), workspaceId)}
-				{...(canRenameChat ? { onRenameChat: requestRenameChat } : {})}
-				chatFirstPrompts={chatFirstPrompts}
-				{...(chatTabActions ? { chatActions: chatTabActions } : {})}
-				onRequestClose={(tab, prepare) => {
-					if (tab.kind === "terminal") {
-						const close = () => {
-							const state = useAppStore.getState();
-							if (state.removedWorkspaceIds[workspaceId]) return;
-							const latest = state.layoutDocumentsByWorkspace[workspaceId];
-							const prepared = prepare(latest);
-							if (!latest || prepared.document !== latest) {
-								void commitWorkspaceLayout(
-									workspaceId,
-									prepared.document,
-									latest ? { baseDocument: latest } : {},
-								).catch(() => {});
-							}
-							const finalState = useAppStore.getState();
-							const finalDocument = finalState.layoutDocumentsByWorkspace[workspaceId];
-							const finalAttention = finalState.layoutAttentionByWorkspace[workspaceId];
-							prepared.onAccepted(
-								finalDocument && finalAttention
-									? { document: finalDocument, attention: finalAttention }
-									: undefined,
-							);
-						};
-						const terminal = terminalByKey.get(tab.tabKey);
-						if (terminal) terminalClose.requestClose(terminal, close);
-						else close();
-						return;
-					}
-					const prepared = prepare();
-					const closedIdentity = layoutResourceIdentity(tab);
-					void commitWorkspaceLayout(
-						workspaceId,
-						prepared.document,
-						document ? { baseDocument: document } : {},
-					)
-						.then(() => {
-							const state = useAppStore.getState();
-							const current = state.layoutDocumentsByWorkspace[workspaceId];
-							if (
-								current &&
-								collectAllGroups(current)
-									.flatMap((group) => group.tabs)
-									.some((candidate) => layoutResourceIdentity(candidate) === closedIdentity)
-							) {
-								return;
-							}
-							const currentAttention = state.layoutAttentionByWorkspace[workspaceId];
-							prepared.onAccepted(
-								current && currentAttention
-									? { document: current, attention: currentAttention }
-									: undefined,
-							);
-							releaseClosedTab(workspaceId, tab);
-						})
-						.catch(() => {});
-				}}
-				onNewChat={startChat}
-				onNewTerminal={(groupId, area, options) =>
-					useAppStore
-						.getState()
-						.addTerminal(
+				<Workbench
+					workspaceId={workspaceId}
+					worktreePath={workspace?.worktreePath ?? ""}
+					document={rendered.document}
+					attention={rendered.attention}
+					maxSideGroups={layoutPreferences.maxSideGroups}
+					maxBottomGroups={layoutPreferences.maxBottomGroups}
+					projectionEpoch={projectionEpoch}
+					{...(focusRequest ? { focusRequest } : {})}
+					registerTabCommands={registerTabCommands}
+					chromeShortcuts={chromeShortcuts}
+					leftRailItems={railItems}
+					renderTabBody={renderTabBody}
+					renderTabAdornment={renderTabAdornment}
+					{...(fileReveal ? { fileReveal } : {})}
+					renderToolBody={renderToolBody}
+					renderEmptyCenter={renderEmptyCenter}
+					renderCenterActions={renderCenterActions}
+					onCommit={commit}
+					onAttentionChange={changeAttention}
+					onUserNavigation={() => useAppStore.getState().noteNavigation(workspaceId)}
+					readNavigationTick={() => selectWorkspaceNavTick(useAppStore.getState(), workspaceId)}
+					{...(canRenameChat ? { onRenameChat: requestRenameChat } : {})}
+					chatFirstPrompts={chatFirstPrompts}
+					{...(chatTabActions ? { chatActions: chatTabActions } : {})}
+					onRequestClose={(tab, prepare) => {
+						if (tab.kind === "terminal") {
+							const close = () => {
+								const state = useAppStore.getState();
+								if (state.removedWorkspaceIds[workspaceId]) return;
+								const latest = state.layoutDocumentsByWorkspace[workspaceId];
+								const prepared = prepare(latest);
+								if (!latest || prepared.document !== latest) {
+									void commitWorkspaceLayout(
+										workspaceId,
+										prepared.document,
+										latest ? { baseDocument: latest } : {},
+									).catch(() => {});
+								}
+								const finalState = useAppStore.getState();
+								const finalDocument = finalState.layoutDocumentsByWorkspace[workspaceId];
+								const finalAttention = finalState.layoutAttentionByWorkspace[workspaceId];
+								prepared.onAccepted(
+									finalDocument && finalAttention
+										? { document: finalDocument, attention: finalAttention }
+										: undefined,
+								);
+							};
+							const terminal = terminalByKey.get(tab.tabKey);
+							if (terminal) terminalClose.requestClose(terminal, close);
+							else close();
+							return;
+						}
+						const prepared = prepare();
+						const closedIdentity = layoutResourceIdentity(tab);
+						void commitWorkspaceLayout(
 							workspaceId,
-							undefined,
-							groupId,
-							area,
-							true,
-							undefined,
-							options?.newPaneBelow === true,
+							prepared.document,
+							document ? { baseDocument: document } : {},
 						)
-				}
-				onGestureCanceled={() => toast.info(t("shell.workbench.gestureCanceled"))}
-			/>
+							.then(() => {
+								const state = useAppStore.getState();
+								const current = state.layoutDocumentsByWorkspace[workspaceId];
+								if (
+									current &&
+									collectAllGroups(current)
+										.flatMap((group) => group.tabs)
+										.some((candidate) => layoutResourceIdentity(candidate) === closedIdentity)
+								) {
+									return;
+								}
+								const currentAttention = state.layoutAttentionByWorkspace[workspaceId];
+								prepared.onAccepted(
+									current && currentAttention
+										? { document: current, attention: currentAttention }
+										: undefined,
+								);
+								releaseClosedTab(workspaceId, tab);
+							})
+							.catch(() => {});
+					}}
+					onNewChat={startChat}
+					onNewTerminal={(groupId, area, options) =>
+						useAppStore
+							.getState()
+							.addTerminal(
+								workspaceId,
+								undefined,
+								groupId,
+								area,
+								true,
+								undefined,
+								options?.newPaneBelow === true,
+							)
+					}
+					onGestureCanceled={() => toast.info(t("shell.workbench.gestureCanceled"))}
+				/>
 			</ChatGroupProvider>
 			{terminalClose.confirmation}
 		</div>

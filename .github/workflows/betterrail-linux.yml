@@ -50,22 +50,11 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - name: Stage pinned public formatter for offline checks
-        run: |
-          cp "$(find node_modules -path '*/@biomejs/cli-linux-x64/biome' -type f -print -quit)" biome
-          sha256sum biome
-      - uses: actions/upload-artifact@v7
-        with:
-          name: biome-linux
-          path: biome
-          retention-days: 1
       - run: bun x playwright install chromium
-      - run: bun run e2e e2e/betterrail-r8.spec.ts --project=chromium
-        env:
-          R8_SHOTS: "1"
+      - run: bun run e2e e2e/betterrail-r8.spec.ts --project=chromium --retries=0
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: r8-previews
-          path: r8-shots/*.png
+          path: test-results/**/r8-*.png
           retention-days: 1

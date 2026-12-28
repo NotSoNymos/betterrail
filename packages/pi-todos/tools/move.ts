@@ -12,7 +12,8 @@ export function registerTodoMove(pi: ExtensionAPI): void {
 	pi.registerTool<typeof parameters, { plan: TodoPlan } | { error: string }>({
 		name: "todo_move",
 		label: "Move TODO steps",
-		description: "Move existing grouped steps by id into an existing or new group by title in one operation. Preserves IDs, status, evidence and source order. Use todo_promote for loose items.",
+		description:
+			"Move existing grouped steps by id into an existing or new group by title in one operation. Preserves IDs, status, evidence and source order. Use todo_promote for loose items.",
 		promptSnippet: "todo_move — regroup existing steps atomically by ids and destination group.",
 		parameters,
 		async execute(_id, params, _signal, _update, ctx) {

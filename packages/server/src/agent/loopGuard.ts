@@ -4,7 +4,7 @@ function digest(value: unknown): string | undefined {
 	try {
 		const json = JSON.stringify(value, (_key, v: unknown) =>
 			v && typeof v === "object" && !Array.isArray(v)
-				? Object.fromEntries(Object.entries(v).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0))
+				? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
 				: v,
 		);
 		return createHash("sha256").update(json).digest("hex");
@@ -33,7 +33,7 @@ export class LoopGuard {
 		if (h.length > 56) h.shift();
 		for (let width = 1; width <= 8 && width * 3 <= h.length; width++) {
 			let length = width;
-			while (length < h.length && h.at(-length-1) === h.at(-length-1+width)) length++;
+			while (length < h.length && h.at(-length - 1) === h.at(-length - 1 + width)) length++;
 			const repeats = Math.floor(length / width);
 			if (repeats < 3) continue;
 			const pause = repeats >= 7;

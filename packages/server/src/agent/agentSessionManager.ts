@@ -125,6 +125,8 @@ import {
 	toSkillCommands,
 	withoutSpecRule,
 } from "./extensions";
+import { intercomLines } from "./intercom";
+import { LoopGuard } from "./loopGuard";
 import {
 	createMcpSessionHost,
 	type McpProjectPolicy,
@@ -156,8 +158,6 @@ import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
 import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
-import { intercomLines } from "./intercom";
-import { LoopGuard } from "./loopGuard";
 import { restorePause, setPaused, waitForResume } from "./sessionPause";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries, liveStateEntries } from "./sessionState";
@@ -1860,13 +1860,21 @@ async function createParentSessionInternal(
 				[
 					((pi) => {
 						const guard = new LoopGuard();
-						pi.on("before_agent_start", () => { guard.reset(); });
+						pi.on("before_agent_start", () => {
+							guard.reset();
+						});
 						pi.on("message_start", (event) => {
 							if (event.message.role === "user") guard.reset();
 						});
 						pi.on("tool_result", (event) => {
 							if (!session || session.modelHold || session.agent.signal?.aborted) return;
-							const action = guard.observe(event.toolName, event.input, event.content, event.details, event.isError);
+							const action = guard.observe(
+								event.toolName,
+								event.input,
+								event.content,
+								event.details,
+								event.isError,
+							);
 							if (!action) return;
 							if (action.pause) {
 								setPaused(session, true);
@@ -1874,7 +1882,12 @@ async function createParentSessionInternal(
 								if (hold) loopPauses.set(session, hold);
 								scheduleSessionStatePublish(sessionId);
 							}
-							return { content: [...(action.compact ? [] : event.content), { type: "text" as const, text: action.text }] };
+							return {
+								content: [
+									...(action.compact ? [] : event.content),
+									{ type: "text" as const, text: action.text },
+								],
+							};
 						});
 						pi.on("tool_call", async () => {
 							if (session) await waitForResume(session, session.agent.signal);

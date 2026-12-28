@@ -7,7 +7,17 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "@thinkrail/ui/resizable";
-import { Activity, memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+	Activity,
+	memo,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { type LayoutAttention, readLayoutSelection, tupleKey } from "../../lib";
 import {
 	canPlaceLayoutTab,
@@ -33,6 +43,31 @@ import {
 } from "./workbenchShared";
 import { TabStrip } from "./workbenchTabs";
 
+function WarmPage({ active, children }: { active: boolean; children: ReactNode }) {
+	const [container] = useState(() =>
+		typeof document === "undefined" ? null : document.createElement("div"),
+	);
+	const attach = useCallback(
+		(slot: HTMLDivElement | null) => {
+			if (!container || !slot) return;
+			container.className = "h-full min-h-0";
+			slot.appendChild(container);
+			return () => container.remove();
+		},
+		[container],
+	);
+	if (!container) return active ? children : null;
+	return (
+		<>
+			{active ? <div className="contents" ref={attach} /> : null}
+			{createPortal(
+				<Activity mode={active ? "visible" : "hidden"}>{children}</Activity>,
+				container,
+			)}
+		</>
+	);
+}
+
 export const CenterGroupView = memo(function CenterGroupView({
 	group,
 	selectedId,
@@ -53,15 +88,16 @@ export const CenterGroupView = memo(function CenterGroupView({
 	const splitGeometry = centerSplitGeometry(size);
 	const selected = group.tabs.find((tab) => tab.id === selectedId) ?? group.tabs[0];
 	const [recent, setRecent] = useState<string[]>([]);
-	const current = selected?.kind === "chat" || selected?.kind === "document" ? selected.id : undefined;
-	const warm = recent.filter(id => id !== current && group.tabs.some(tab => tab.id === id));
+	const current =
+		selected?.kind === "chat" || selected?.kind === "document" ? selected.id : undefined;
+	const warm = recent.filter((id) => id !== current && group.tabs.some((tab) => tab.id === id));
 	const visibleIds = current ? [current, ...warm.slice(0, 3)] : warm.slice(0, 4);
 	useEffect(() => {
-		setRecent(prev => {
-			const next = prev.filter(id => id !== current && group.tabs.some(tab => tab.id === id));
+		setRecent((prev) => {
+			const next = prev.filter((id) => id !== current && group.tabs.some((tab) => tab.id === id));
 			if (current) next.unshift(current);
 			next.length = Math.min(next.length, 4);
-			return next.length === prev.length && next.every((id,i)=>prev[i]===id) ? prev : next;
+			return next.length === prev.length && next.every((id, i) => prev[i] === id) ? prev : next;
 		});
 	}, [current, group.tabs]);
 	const groupRemoval = removeLayoutGroup(t, shared.document, location);
@@ -153,13 +189,25 @@ export const CenterGroupView = memo(function CenterGroupView({
 				aria-labelledby={selected ? tabDomId(location, selected.id) : undefined}
 				className="relative min-h-0 flex-1 overflow-hidden"
 			>
-				{group.tabs.filter(tab => tab.id === selected?.id || visibleIds.includes(tab.id)).map(tab => (
-					<Activity key={tab.id} mode={tab.id === selected?.id ? "visible" : "hidden"}>
-						<div className="h-full min-h-0">
-							<GroupTabBody tab={tab} renderTabBody={shared.renderTabBody} renderToolBody={shared.renderToolBody} />
-						</div>
-					</Activity>
-				))}
+				{group.tabs
+					.filter((tab) => visibleIds.includes(tab.id))
+					.map((tab) => (
+						<WarmPage key={tab.id} active={tab.id === selected?.id}>
+							<GroupTabBody
+								tab={tab}
+								renderTabBody={shared.renderTabBody}
+								renderToolBody={shared.renderToolBody}
+							/>
+						</WarmPage>
+					))}
+				{selected && !current ? (
+					<GroupTabBody
+						key={selected.id}
+						tab={selected}
+						renderTabBody={shared.renderTabBody}
+						renderToolBody={shared.renderToolBody}
+					/>
+				) : null}
 				{!selected ? renderEmptyCenter(group.id) : null}
 			</div>
 			{shared.draggingTab &&

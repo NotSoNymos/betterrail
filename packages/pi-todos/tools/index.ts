@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerTodoAdd } from "./add.ts";
-import { registerTodoMove } from "./move.ts";
 import { registerTodoList } from "./list.ts";
+import { registerTodoMove } from "./move.ts";
 import { registerTodoPlanSummary } from "./planSummary.ts";
 import { registerTodoPromote } from "./promote.ts";
 import { registerTodoRemove } from "./remove.ts";
