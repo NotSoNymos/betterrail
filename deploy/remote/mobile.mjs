@@ -29,7 +29,7 @@ const channels = new Set([
 ]);
 const limit = 16 * 1024 * 1024;
 
-export function serveMobile(socket, port, record, { root, audit }) {
+export function serveMobile(socket, port, record, { root, audit, allowPrompt }) {
 	const auth = access(record);
 	const device = record.pin.slice(0, 12);
 	const ac = new AbortController();
@@ -208,7 +208,14 @@ export function serveMobile(socket, port, record, { root, audit }) {
 					continue;
 				}
 				if (method === "session.nudge") {
-					void reviewPrompt(id, method, params);
+					if (!auth.directPrompts) void reviewPrompt(id, method, params);
+					else if (allowPrompt()) {
+						audit("session.nudge", device);
+						submit(id, method, params);
+					} else {
+						audit("prompt_limit", device);
+						write({ id, ok: false, error: "Слишком частая отправка. Повторите через секунду." });
+					}
 					continue;
 				}
 				if (method === "session.getMessages") selected = params.sessionId;

@@ -224,106 +224,137 @@ test("LAN edge verifies the upstream certificate before passing HTTP", {
 	await assert.rejects(fetch(`http://127.0.0.1:${await listen(wrong)}/healthz`));
 });
 
-test("mobile framing selects chat RPCs only and strips unrelated welcome data", {
-	timeout: 8000,
-}, async (t) => {
-	const { h, c } = await fixture(t);
-	const engine = http.createServer();
-	const wss = new WebSocketServer({ server: engine });
-	const calls = [];
-	wss.on("connection", (ws) => {
-		ws.send(
-			JSON.stringify({
-				channel: "server.welcome",
-				data: { protocolVersion: 151, config: { private: true } },
-			}),
-		);
-		ws.on("message", (raw) => {
-			const msg = JSON.parse(raw.toString());
-			if (!msg.method) return;
-			calls.push(msg.method);
+for (const role of ["viewer", "operator", "developer"]) {
+	const directPrompts = role === "developer";
+	test(`mobile ${role}: scoped RPCs and unattended prompt policy`, {
+		timeout: 8000,
+	}, async (t) => {
+		const { h, c } = await fixture(t);
+		const engine = http.createServer();
+		const wss = new WebSocketServer({ server: engine });
+		const calls = [];
+		const prompts = [];
+		wss.on("connection", (ws) => {
 			ws.send(
 				JSON.stringify({
-					id: msg.id,
-					ok: true,
-					result:
-						msg.method === "project.list"
-							? [{ id: "p" }, { id: "other" }]
-							: msg.method === "workspace.list"
-								? [{ id: "w", projectId: "p" }]
-								: msg.method === "session.list"
-									? [{ sessionId: "example", workspaceId: "w" }]
-									: {
-											summary: { sessionId: "example", workspaceId: "w" },
-											messages: [{ role: "assistant", content: [{ type: "text", text: "hello" }] }],
-										},
+					channel: "server.welcome",
+					data: { protocolVersion: 151, config: { private: true } },
 				}),
 			);
+			ws.on("message", (raw) => {
+				const msg = JSON.parse(raw.toString());
+				if (!msg.method) return;
+				calls.push(msg.method);
+				if (msg.method === "session.nudge") prompts.push(msg.params);
+				ws.send(
+					JSON.stringify({
+						id: msg.id,
+						ok: true,
+						result:
+							msg.method === "session.nudge"
+								? { disposition: "queued" }
+								: msg.method === "project.list"
+									? [{ id: "p" }, { id: "other" }]
+									: msg.method === "workspace.list"
+										? [{ id: "w", projectId: "p" }]
+										: msg.method === "session.list"
+											? [{ sessionId: "example", workspaceId: "w" }]
+											: {
+													summary: { sessionId: "example", workspaceId: "w" },
+													messages: [
+														{ role: "assistant", content: [{ type: "text", text: "hello" }] },
+													],
+												},
+					}),
+				);
+			});
 		});
-	});
-	const port = await listen(engine);
-	t.after(() => engine.close());
-	const expiry = Date.now() + 60000;
-	const stop = watchDevices(
-		h,
-		port,
-		() => [
-			{ route: h.route, pin: c.id.pin, mobile: true, role: "viewer", scope: "p", expires: expiry },
-		],
-		{ log: () => {} },
-	);
-	t.after(stop);
-	await delay(80);
-	const { socket } = await channel({ ...c, mobile: true });
-	function send(id, method) {
-		const payload = Buffer.from(
-			JSON.stringify({
-				id,
-				method,
-				params: { sessionId: "example", projectId: "p", workspaceId: "w" },
-			}),
+		const port = await listen(engine);
+		t.after(() => engine.close());
+		const expiry = Date.now() + 60000;
+		const stop = watchDevices(
+			h,
+			port,
+			() => [
+				{
+					route: h.route,
+					pin: c.id.pin,
+					mobile: true,
+					role,
+					directPrompts,
+					scope: "p",
+					expires: expiry,
+				},
+			],
+			{ log: () => {} },
 		);
-		const header = Buffer.alloc(4);
-		header.writeUInt32BE(payload.length);
-		socket.write(header);
-		socket.write(payload);
-	}
-	async function take(n) {
-		let value = socket.read(n);
-		while (!value) {
-			await once(socket, "readable");
-			value = socket.read(n);
+		t.after(stop);
+		await delay(80);
+		const { socket } = await channel({ ...c, mobile: true });
+		function send(id, method, fields = {}) {
+			const payload = Buffer.from(
+				JSON.stringify({
+					id,
+					method,
+					params: { sessionId: "example", projectId: "p", workspaceId: "w", ...fields },
+				}),
+			);
+			const header = Buffer.alloc(4);
+			header.writeUInt32BE(payload.length);
+			socket.write(header);
+			socket.write(payload);
 		}
-		return value;
-	}
-	async function read() {
-		return JSON.parse((await take((await take(4)).readUInt32BE())).toString());
-	}
-	assert.deepEqual((await read()).data, {
-		protocolVersion: 151,
-		security: 2,
-		role: "viewer",
-		allProjects: false,
+		async function take(n) {
+			let value = socket.read(n);
+			while (!value) {
+				await once(socket, "readable");
+				value = socket.read(n);
+			}
+			return value;
+		}
+		async function read() {
+			return JSON.parse((await take((await take(4)).readUInt32BE())).toString());
+		}
+		assert.deepEqual((await read()).data, {
+			protocolVersion: 151,
+			security: 2,
+			role,
+			directPrompts,
+			allProjects: false,
+		});
+		send("m3", "session.getMessages");
+		assert.equal((await read()).ok, false);
+		send("m4", "project.list");
+		assert.deepEqual((await read()).result, [{ id: "p" }]);
+		send("m5", "workspace.list");
+		await read();
+		send("m6", "session.list");
+		await read();
+		send("m7", "session.nudge", { text: "test", workspaceId: "hidden" });
+		assert.equal((await read()).ok, false);
+		send("m1", "session.getMessages");
+		assert.equal((await read()).result.messages[0].content, "hello");
+		for (let i = 0; i < 2; i++) {
+			send(`m${10 + i}`, "session.nudge", { text: `hello${i}`, extra: "ignored" });
+			const response = await read();
+			assert.equal(response.ok, directPrompts);
+			if (directPrompts) assert.equal(response.result.disposition, "queued");
+		}
+		assert.deepEqual(
+			prompts,
+			directPrompts
+				? [0, 1].map((i) => ({ sessionId: "example", workspaceId: "w", text: `hello${i}` }))
+				: [],
+		);
+		const closed = once(socket, "close");
+		send("m2", "terminal.create");
+		await closed;
+		assert.deepEqual(calls, [
+			"project.list",
+			"workspace.list",
+			"session.list",
+			"session.getMessages",
+			...(directPrompts ? ["session.nudge", "session.nudge"] : []),
+		]);
 	});
-	send("m3", "session.getMessages");
-	assert.equal((await read()).ok, false);
-	send("m4", "project.list");
-	assert.deepEqual((await read()).result, [{ id: "p" }]);
-	send("m5", "workspace.list");
-	await read();
-	send("m6", "session.list");
-	await read();
-	send("m7", "session.abort");
-	assert.equal((await read()).ok, false);
-	send("m1", "session.getMessages");
-	assert.equal((await read()).result.messages[0].content, "hello");
-	const closed = once(socket, "close");
-	send("m2", "terminal.create");
-	await closed;
-	assert.deepEqual(calls, [
-		"project.list",
-		"workspace.list",
-		"session.list",
-		"session.getMessages",
-	]);
-});
+}
