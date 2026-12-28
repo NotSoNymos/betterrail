@@ -147,6 +147,7 @@ interface SettingsFrameProps extends SettingsDialogProps {
 
 const remoteOrigin = "http://127.0.0.1:942";
 function RemoteAccess() {
+	const t = useT();
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [status, setStatus] = useState<"opening" | "ready" | "offline">("opening");
 	useEffect(() => {
@@ -172,22 +173,21 @@ function RemoteAccess() {
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col p-12">
 			{status === "offline" ? (
 				<div role="status" className="p-16 text-text-muted tr-text-ui">
-					Remote Host недоступен. Установите службу из архива BetterRail и проверьте, что порт
-					движка совпадает с портом службы.{" "}
+					{t("settings.dialog.remoteOffline")}{" "}
 					<a
 						className="text-primary underline"
 						href="https://github.com/NotSoNymos/betterrail/blob/main/deploy/remote/README.md"
 						target="_blank"
 						rel="noreferrer"
 					>
-						Инструкция
+						{t("settings.dialog.remoteGuide")}
 					</a>
 				</div>
 			) : null}
 			<iframe
 				ref={frame}
 				hidden={status === "offline"}
-				title="Remote Access"
+				title={t("settings.dialog.remoteAccess")}
 				className="min-h-0 w-full flex-1 rounded-sm border-0"
 				referrerPolicy="no-referrer"
 				src={remoteOrigin}
@@ -451,7 +451,7 @@ function SettingsFrame({
 						className="mx-8 mb-4 flex shrink-0 items-center gap-8 rounded-sm px-8 py-6 text-text-muted tr-text-ui hover:bg-control-bg-hovered aria-pressed:bg-primary-subtle aria-pressed:text-primary"
 					>
 						<RiSmartphoneLine aria-hidden className="size-14 shrink-0" />
-						Remote Access
+						{t("settings.dialog.remoteAccess")}
 					</button>
 				) : null}
 				<SettingsTabs
