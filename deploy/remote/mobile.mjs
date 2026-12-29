@@ -173,6 +173,12 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		if (ac.signal.aborted || socket.destroyed || ws.readyState !== WebSocket.OPEN) return;
 		if (!auth.request(method, params)) return deny(id);
 		pending.set(id, { method, params });
+		// session.nudge is the legacy phone RPC. The engine reserves it for TODO control messages.
+		if (method === "session.nudge") {
+			const { sessionId, text } = params;
+			ws.send(JSON.stringify({ id, method: "session.prompt", params: { sessionId, text } }));
+			return;
+		}
 		ws.send(JSON.stringify({ id, method, params }));
 	}
 	async function reviewPrompt(id, method, params) {
@@ -347,6 +353,13 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 					return write({ id: packet.id, ok: true, result: {} });
 				}
 				if (!auth.request(method, params)) return deny(packet.id);
+				if (method === "session.nudge" && (!packet.ok || packet.result?.ok !== true))
+					return write({
+						id: packet.id,
+						ok: false,
+						error:
+							"Сообщение не принято. Обновите чат и проверьте состояние агента и модели на ПК.",
+					});
 				if (!packet.ok) return write({ id: packet.id, ok: false, error: "ПК отклонил запрос" });
 				packet = { id: packet.id, ok: true, result: auth.filter(method, params, packet.result) };
 				if (method === "session.list")

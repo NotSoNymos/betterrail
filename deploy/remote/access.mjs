@@ -88,7 +88,8 @@ export function access(record) {
 						typeof p.text !== "string" ||
 						!p.text.trim() ||
 						p.text.length > 32000 ||
-						p.text.trimStart().startsWith("/")
+						p.text.trimStart().startsWith("/") ||
+						p.text.trimStart().startsWith("[thinkrail:todo-nudge]")
 					)
 						return;
 					params.text = p.text;
@@ -160,7 +161,7 @@ export function access(record) {
 			case "session.intercom":
 				return r.map((x) => pick(x, ["incoming", "peer", "text"]));
 			case "session.nudge":
-				return { disposition: r.disposition };
+				return { disposition: "accepted" };
 			default:
 				return {};
 		}
