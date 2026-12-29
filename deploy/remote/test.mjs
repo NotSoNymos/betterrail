@@ -102,7 +102,7 @@ test("Intercom includes only conversation fields and reply metadata", () => {
 import net from "node:net";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
-import { serveMobile, visibleMessages, pageDelta } from "./mobile.mjs";
+import { serveMobile, visibleMessages, pageDelta, historyDelta } from "./mobile.mjs";
 
 test("Intercom filtering preserves normal text and unrelated custom messages", () => {
 	const plain = {role:"user", content:"intercom_message"};
@@ -207,8 +207,67 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 	delayed();
 	send("m8","mobile.leave");
 	assert.equal((await next()).id,"m8");
+	messages.splice(0,messages.length,...Array.from({length:1023},(_,i)=>({role:"user",content:String(i)})));
+	send("m9","session.getMessages",{...scope,token:6,paged:true});
+	const last=(await next()).data.result;
+	assert.equal(last.first,523);
+	assert.deepEqual(last.messages,messages.slice(-500));
+	assert.equal((await next()).ok,true);
+	const reads=calls.length;
+	send("m10","mobile.older",{...scope,token:5,before:523});
+	assert.equal((await next()).ok,false);
+	send("m11","mobile.older",{...scope,token:6,before:523,workspaceId:"x"});
+	assert.equal((await next()).ok,false);
+	let all=last.messages, before=last.first;
+	for(let i=12;before>0;i++) {
+		send("m"+i,"mobile.older",{...scope,token:6,before});
+		const older=await next();
+		assert.equal(older.channel,"live.older");
+		assert.equal(older.data.before,before);
+		assert.equal(older.data.first,Math.max(0,before-50));
+		all=older.data.messages.concat(all);
+		before=older.data.first;
+		assert.equal((await next()).ok,true);
+	}
+	assert.deepEqual(all,messages);
+	assert.equal(calls.length,reads);
+	messages.push({role:"assistant",content:"latest"});
+	event({type:"message_end",message:{role:"assistant"}});
+	const live=(await next()).data.result;
+	assert.equal(live.keep,1023);
+	assert.deepEqual(live.messages,messages.slice(-1));
+	messages.splice(0,messages.length,{role:"user",content:"start"});
+	for (let n=0;n<723;n++) {
+		messages.push({role:"assistant",content:[{type:"toolCall",name:"read"}]},
+			{role:"toolResult",toolName:"read",content:"private "+n});
+	}
+	messages.push({role:"assistant",content:"done"});
+	event({type:"agent_end"});
+	const grouped=(await next()).data.result;
+	assert.equal(grouped.messages.length,3);
+	assert.equal(grouped.messages[1].count,723);
+	assert.equal(JSON.stringify(grouped).includes("private"),false);
+	const block=grouped.messages[1].block;
+	send("m28","mobile.steps",{...scope,token:6,index:1,block:"bad",offset:0});
+	assert.equal((await next()).ok,false);
+	send("m29","mobile.steps",{...scope,token:6,index:1,block,offset:700});
+	const steps=(await next()).result.messages;
+	assert.equal(steps.length,23);
+	assert.equal(steps[22].content,"private 722");
+	send("m30","mobile.leave");
+	assert.equal((await next()).ok,true);
 	const count=calls.length;
 	event({type:"message_end"});
 	await new Promise(resolve=>setTimeout(resolve,220));
 	assert.equal(calls.length,count);
+});
+
+test("page budgets keep long messages whole and rewind resets the cursor", () => {
+	const rows=Array.from({length:30},()=>({role:"assistant",content:"д".repeat(48000)}));
+	const w={};
+	const result=historyDelta(w,{messages:rows});
+	assert.equal(result.messages.length,21);
+	assert.equal(result.messages[0].content.length,48000);
+	w.before={messages:rows};
+	assert.deepEqual(historyDelta(w,{messages:[]}),{messages:[],first:0,keep:0});
 });

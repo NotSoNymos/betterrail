@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import { access } from "./access.mjs";
 import { approve } from "./approval.mjs";
@@ -8,6 +8,8 @@ import { answer, question, suggestions } from "./interactions.mjs";
 const methods = new Set([
 	"mobile.start",
 	"mobile.leave",
+	"mobile.older",
+	"mobile.steps",
 	"ask.answer",
 	"desktop.edit",
 	"project.list",
@@ -55,6 +57,78 @@ export function pageDelta(method, before, after) {
 		JSON.stringify(before.messages[keep]) === JSON.stringify(after.messages[keep])) keep++;
 	return {...after, keep, messages: after.messages.slice(keep)};
 }
+// Keep tool bodies local. Symbols are never serialized to the mobile wire.
+const bodies = Symbol("steps");
+export function collapseSteps(rows) {
+	const out = [];
+	let steps = [];
+	function flush() {
+		if (!steps.length) return;
+		const names = new Map();
+		const hash = createHash("sha256");
+		for (const step of steps) {
+			const name = step.toolName || "Инструмент";
+			names.set(name, (names.get(name) || 0) + 1);
+			hash.update(JSON.stringify(step));
+		}
+		const content = Array.from(names, ([key,n]) => n > 1 ? key + " ×" + n : key)
+			.slice(0,3).join(", ").slice(0,180) + (names.size > 3 ? "…" : "");
+		out.push({role:"steps",content,count:steps.length,block:hash.digest("hex"),[bodies]:steps});
+		steps = [];
+	}
+	for (let i=0; i<rows.length; i++) {
+		const row = rows[i];
+		if (row.role === "toolResult") {
+			steps.push(row);
+			continue;
+		}
+		let text = row.content;
+		if (row.role === "assistant" && row.calls?.length &&
+			row.calls.every((name,j) => rows[i+j+1]?.role === "toolResult" && rows[i+j+1].toolName === name)) {
+			const suffix = row.calls.map(name => "↳ " + name).join("\n");
+			if (text === suffix) continue;
+			if (text.endsWith("\n" + suffix)) text = text.slice(0,-suffix.length-1);
+		}
+		if (!text.trim()) continue;
+		flush();
+		out.push({role:row.role, content:text});
+	}
+	flush();
+	return out;
+}
+
+// Limit the phone payload by both count and size. Never split a message across pages.
+function pageStart(rows, end, initial = false) {
+	let start = end, left = initial ? 2 * 1024 * 1024 : 256 * 1024;
+	while (start > 0 && end - start < (initial ? 500 : 50)) {
+		const bytes = Buffer.byteLength(JSON.stringify(rows[start - 1]));
+		if (start < end && bytes > left) break;
+		left -= bytes;
+		start--;
+	}
+	return start;
+}
+
+export function historyDelta(w, value) {
+	const rows = value.messages;
+	const previous = w.before?.messages;
+	let first = w.first ?? 0;
+	let cut = first;
+	if (previous && first <= rows.length) {
+		while (cut < rows.length && cut < previous.length) {
+			const a = rows[cut], b = previous[cut];
+			if (a.role !== b.role || a.content !== b.content || a.block !== b.block) break;
+			cut++;
+		}
+	}
+	// A rewind or large replacement starts a fresh tail. Normal appends retain older pages.
+	if (!previous || first >= rows.length || cut < pageStart(rows, rows.length, true)) {
+		first = cut = pageStart(rows, rows.length, true);
+	}
+	w.first = first;
+	return {...value, first, keep:cut - first, messages:rows.slice(cut)};
+}
+
 const limit = 16 * 1024 * 1024;
 
 // One authoritative desktop. Changes are never replayed to a replacement socket.
@@ -407,13 +481,17 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 			const value = await local(w.method, w.params);
 			if (watch !== w) return;
 			if (!auth.request(w.method, w.params)) return leave();
-			if (!w.before || JSON.stringify(w.before) !== JSON.stringify(value) || commit) {
-				const result = pageDelta(w.method, w.before, value);
+			const result = w.paged ? historyDelta(w, value) : pageDelta(w.method, w.before, value);
+			const metadata = w.paged ? JSON.stringify({...value,messages:undefined}) : JSON.stringify(value);
+			const changed = !w.before || w.metadata !== metadata ||
+				(w.paged && (result.messages.length || value.messages.length !== w.before.messages.length));
+			if (changed || commit) {
+				w.metadata = metadata;
 				if (Buffer.byteLength(JSON.stringify(result)) > limit - 1024) throw Error();
 				write({channel:"live.page", data:{sessionId:selected,token:w.token,result,
 					commit:!!commit && w.turn === finished}});
-				w.before = value;
 			}
+			w.before = value;
 			if (w.id) write({id:w.id,ok:true,result:{}});
 			w.id = undefined;
 		} catch {
@@ -531,9 +609,10 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 						if (form) result.ask = form;
 					}
 					const messages = [];
-					let left = 2000000;
+					const paged = item.finish && item.watch?.paged;
+					let left = paged ? Infinity : 2000000;
 					result.messages = visibleMessages(result.messages);
-					for (const msg of result.messages.slice(-500).reverse()) {
+					for (const msg of (paged ? result.messages : result.messages.slice(-500)).reverse()) {
 						const text =
 							typeof msg.content === "string"
 								? msg.content
@@ -556,12 +635,14 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 							role: msg.role,
 							content: body.length > max ? `${body.slice(0, max)}…` : body,
 							toolName: msg.toolName,
+							calls: paged && msg.role === "assistant" && Array.isArray(msg.content)
+								? msg.content.filter(p => p.type === "toolCall").map(p => p.name) : undefined,
 						});
 						left -= Math.min(body.length, max);
 						if (left <= 0) break;
 					}
 					result.total = result.messages.length;
-					result.messages = messages.reverse();
+					result.messages = paged ? collapseSteps(messages.reverse()) : messages.reverse();
 				}
 				if (item.finish) return item.finish(packet.result);
 				if (["session.nudge","ask.answer","session.abort","session.toggleModelPause"].includes(method)) invalidate();
@@ -607,6 +688,41 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (--budget < 0) return end();
 				seen.add(id);
 				if (method === "mobile.start") { void start(id, raw); continue; }
+				if (method === "mobile.steps") {
+					const w = watch;
+					if (!w?.paged || !w.before || raw?.token !== w.token ||
+						raw.sessionId !== selected || raw.workspaceId !== w.params.workspaceId ||
+						!Number.isSafeInteger(raw.index) || raw.index < w.first ||
+						!auth.request("session.getMessages", w.params)) {
+						deny(id);
+						continue;
+					}
+					const group = w.before.messages[raw.index];
+					const offset = raw.offset;
+					if (!group?.[bodies] || group.block !== raw.block || !Number.isSafeInteger(offset) ||
+						offset < 0 || offset >= group.count) {
+						deny(id);
+						continue;
+					}
+					write({id,ok:true,result:{messages:group[bodies].slice(offset,offset+100)}});
+					continue;
+				}
+				if (method === "mobile.older") {
+					const w = watch;
+					if (!w?.paged || !w.before || !w.first || raw?.token !== w.token ||
+						raw.sessionId !== selected || raw.workspaceId !== w.params.workspaceId ||
+						raw.before !== w.first || !auth.request("session.getMessages", w.params)) {
+						deny(id);
+						continue;
+					}
+					const before = w.first;
+					w.first = pageStart(w.before.messages, before);
+					// Serialize the prepend before any subsequent live patch using the new offset.
+					write({channel:"live.older", data:{sessionId:selected,token:w.token,before,
+						first:w.first,messages:w.before.messages.slice(w.first,before)}});
+					write({id,ok:true,result:{}});
+					continue;
+				}
 				if (method === "mobile.leave") { leave(); write({id,ok:true,result:{}}); continue; }
 				if (method === "ask.answer") {
 					respond(id, raw);
@@ -635,7 +751,8 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (pages.has(method) && Number.isSafeInteger(raw.token)) {
 					leave();
 					selected = params.sessionId;
-					watch = {id, token:raw.token, params, method, turn:0};
+					watch = {id, token:raw.token, params, method, turn:0,
+						paged:method === "session.getMessages" && raw.paged === true};
 					void stream(watch);
 					continue;
 				}
