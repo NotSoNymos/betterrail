@@ -159,7 +159,7 @@ export function access(record) {
 				};
 			}
 			case "session.intercom":
-				return r.map((x) => pick(x, ["incoming", "peer", "text"]));
+				return r.map((x) => pick(x, ["incoming", "peer", "text", "at", "id", "replyTo"]));
 			case "session.nudge":
 				return { disposition: "accepted" };
 			default:

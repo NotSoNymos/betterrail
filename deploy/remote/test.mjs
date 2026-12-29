@@ -86,3 +86,15 @@ test("old grants never acquire direct prompt authority implicitly", () => {
 		assert.equal(access({ ...grant(role, "p"), directPrompts: true }).directPrompts, false);
 	}
 });
+
+test("Intercom includes only conversation fields and reply metadata", () => {
+	const a=access({role: "viewer", scope: "p"});
+	const p={workspaceId: "w", sessionId: "s"};
+	a.filter("project.list", {}, [{id: "p"}]);
+	a.filter("workspace.list", {projectId: "p"}, [{id: "w", projectId: "p"}]);
+	a.filter("session.list", p, [p]);
+	const line={incoming: true, peer: "Review", text: "OK", at: 1720000000000, id: "b", replyTo: "a"};
+	assert.ok(a.request("session.intercom", p));
+	assert.deepEqual(a.filter("session.intercom", p, [{...line, private: "hide"}]), [line]);
+	assert.equal(a.request("session.intercom", {...p, workspaceId: "other"}), undefined);
+});
