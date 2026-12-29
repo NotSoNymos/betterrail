@@ -842,3 +842,7 @@ cleanup, before the browser drops it, so recovery sees focus held and the list k
 ## BetterRail R8
 
 The chat navigator lists open chats across loaded workspaces. Group colors, names, folds and session membership are frontend-local. The layout document still owns tab placement.
+
+BetterRail tab sync projects chat placements and cluster metadata to the loopback Remote Host.
+The browser owns the layout and applies revision-checked chat edits with the layout model.
+No document contents, terminal actions or arbitrary store mutations cross this boundary.

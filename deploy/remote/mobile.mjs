@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { WebSocket } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { access } from "./access.mjs";
 import { approve } from "./approval.mjs";
 
 const methods = new Set([
+	"desktop.edit",
 	"project.list",
 	"workspace.list",
 	"session.list",
@@ -29,11 +30,73 @@ const channels = new Set([
 ]);
 const limit = 16 * 1024 * 1024;
 
-// A one-way, in-memory projection. No session text or desktop commands.
+// One authoritative desktop. Changes are never replayed to a replacement socket.
+let desktop, revision, inFlight;
+function finish(ok) {
+ const wait = inFlight;
+ if(!wait)return;
+ inFlight=undefined;
+ clearTimeout(wait.timer);
+ wait.reply(ok);
+}
+export function attachDesktop(server,port){
+ const wss=new WebSocketServer({noServer:true,maxPayload:512*1024,perMessageDeflate:false});
+ server.on("upgrade",(req,socket,head)=>{
+  if(req.url!=="/tabs"||req.headers.host!=="127.0.0.1:"+server.address().port||
+    !["http://localhost:"+port,"http://127.0.0.1:"+port].includes(req.headers.origin)||
+    req.headers.authorization||req.headers["sec-websocket-protocol"]||desktop)
+    return socket.destroy();
+  wss.handleUpgrade(req,socket,head,client=>{
+   desktop=client;
+   client.on("error",()=>client.terminate());
+   client.on("close",()=>{
+    if(desktop!==client)return;
+    desktop=undefined;
+    revision=undefined;
+    finish(false);
+    for(const notify of subscribers)notify();
+   });
+   client.on("message",(bytes,binary)=>{
+    try{
+     if(binary)throw new Error();
+     const packet=JSON.parse(bytes.toString());
+     if(!validId(packet.revision))throw new Error();
+     publishTabs(packet.rows,packet.revision);
+     if(inFlight && packet.ack===inFlight.id)finish(packet.ok===true);
+    }catch{client.terminate()}
+   });
+  });
+ });
+}
+export function tabChange(raw,auth,role,rows,titles){
+ if(role!=="developer"||!raw||!auth.request("session.getMessages",raw))return;
+ const {op,workspaceId,sessionId,target,title,color,folded}=raw;
+ const cmd={op,workspaceId,sessionId};
+ const current=rows.find(t=>t.workspaceId===workspaceId&&t.sessionId===sessionId);
+ if(op==="open"&&!current)return {...cmd,title:titles.get(sessionId)??""};
+ if(!current)return;
+ const group=current.group;
+ const allowed=id=>rows.filter(t=>t.group?.id===id).every(t=>auth.request("session.getMessages",t));
+ if(op==="close")return cmd;
+ if(["before","after","blockBefore","blockAfter"].includes(op)){
+  const ref=rows.find(t=>t.workspaceId===workspaceId&&t.sessionId===target);
+  if(op.startsWith("block")&&((group&&!allowed(group.id))||(ref?.group&&!allowed(ref.group.id))))return;
+  if(ref&&target!==sessionId&&auth.request("session.getMessages",ref))return {...cmd,target};
+  return;
+ }
+ if(group&&!allowed(group.id))return;
+ if(op==="leave"&&group)return cmd;
+ if(op==="join"&&validId(target)&&rows.some(t=>t.workspaceId===workspaceId&&t.group?.id===target)&&allowed(target))
+  return {...cmd,target};
+ if(op==="fold"&&group&&typeof folded==="boolean")return {...cmd,folded};
+ if((op==="create"||(op==="edit"&&group))&&typeof title==="string"&&title.trim()&&title.length<=100&&
+    !/[\x00-\x1f]/.test(title)&&Number.isInteger(color)&&color>=0&&color<6)
+  return {...cmd,title:title.trim(),color};
+}
 let desktopTabs = null;
 const subscribers = new Set();
 const validId = (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
-export function publishTabs(rows) {
+function publishTabs(rows,nextRevision) {
     if (!Array.isArray(rows) || rows.length > 2000) throw Error("Invalid layout");
     const next = rows.map(({workspaceId, sessionId, group}) => {
         if (!validId(workspaceId) || !validId(sessionId)) throw Error("Invalid tab");
@@ -47,7 +110,7 @@ export function publishTabs(rows) {
         }
         return tab;
     });
-    if (JSON.stringify(next) === JSON.stringify(desktopTabs)) return;
+    revision=nextRevision;
     desktopTabs = next;
     for (const notify of subscribers) notify();
 }
@@ -145,14 +208,26 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		queue.push({ bytes: header, offset: 0 }, { bytes: payload, offset: 0 });
 		if (queue.length === 2) pump();
 	}
+	const titles=new Map();
 	let lastLayout;
+	function applyEdit(id,raw){
+		const reply=ok=>{
+			if(!socket.destroyed)write(ok?{id,ok:true,result:{}}:{id,ok:false,error:"Раскладка изменилась или ПК недоступен. Повторите действие."});
+		};
+		const cmd=tabChange(raw,auth,record.role,desktopTabs??[],titles);
+		if(!cmd||!revision||raw.revision!==revision||desktop?.readyState!==WebSocket.OPEN||inFlight)return reply(false);
+		const key=randomUUID();
+		inFlight={id:key,reply,timer:setTimeout(()=>finish(false),5000)};
+		desktop.send(JSON.stringify({...cmd,revision,id:key}));
+	}
 	function syncTabs() {
 		if (!desktopTabs || socket.destroyed) return;
 		const tabs = desktopTabs.filter(tab => auth.request("session.getMessages", tab));
-		const encoded = JSON.stringify(tabs);
+		const data={tabs,revision:revision??""};
+		const encoded = JSON.stringify(data);
 		if (lastLayout === encoded) return;
 		lastLayout = encoded;
-		write({ channel: "desktop.tabs", data: { tabs } });
+		write({ channel: "desktop.tabs", data });
 	}
 	socket.once("close", () => subscribers.delete(syncTabs));
 	let selected;
@@ -186,6 +261,8 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (!auth.request(method, params)) return deny(packet.id);
 				if (!packet.ok) return write({ id: packet.id, ok: false, error: "ПК отклонил запрос" });
 				packet = { id: packet.id, ok: true, result: auth.filter(method, params, packet.result) };
+				if(method==="session.list")for(const row of packet.result)
+					titles.set(row.sessionId,String(row.title||row.firstPrompt||"").slice(0,120));
 				if (method === "session.getMessages") {
 					const result = packet.result;
 					const messages = [];
@@ -257,6 +334,10 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				last = now;
 				if (--budget < 0) return end();
 				seen.add(id);
+				if(method==="desktop.edit"){
+					applyEdit(id,raw);
+					continue;
+				}
 				const params = auth.request(method, raw);
 				if (!params) {
 					deny(id);

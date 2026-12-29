@@ -17,3 +17,8 @@ R9.2 requires an expiring grant with a pinned transport. Browser forwarding requ
 A Linux system socket supplies a loopback-only administration listener on fd 3. The service runs as betterrail-remote. Its separate web origin owns authentication, device state, QR display and configuration. Only the local Settings frame may embed it. No management method is exposed through engine RPC, the browser gateway, or the relay. The installer stores the digest of a random management code in root-owned storage. Short-lived bearer sessions live in memory. Do not send secrets, device data or messages to the embedding page.
 
 The daemon starts unconfigured. Disabling access persists across restarts, aborts enrollment, stops registrations and closes existing channels. This does not cancel engine work. Device grants and expiring invitations share the CLI policy. The controller reads the local project list on demand and never accepts an engine URL from the browser. The service account retains the identity and host token. The optional TPM credential remains authoritative. The native wire protocol is unchanged.
+
+R9.6 uses a dedicated loopback WebSocket at /tabs for the local web UI. The host verifies the
+engine origin and listener host, projects only authorized placements and forwards scoped
+developer edits to the current desktop. A change requires a matching snapshot revision and
+an acknowledgement. No persisted queue, command replay or access to panel administration.

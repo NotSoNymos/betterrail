@@ -1,4 +1,4 @@
-import { publishTabs } from "./mobile.mjs";
+import { attachDesktop } from "./mobile.mjs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { createServer } from "node:http";
@@ -227,7 +227,7 @@ const assets = new Map(
 export function adminServer({ digest, port, action, audit }) {
 	if (!isKey(digest)) throw new Error("Invalid admin digest");
 	const sessions = new Map();
-	let nextTabs = 0;
+
 	const expected = Buffer.from(digest, "hex");
 	let attempts = 0,
 		windowStart = 0;
@@ -246,33 +246,6 @@ export function adminServer({ digest, port, action, audit }) {
 			const send = (data) =>
 				res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
 			if (req.headers.host !== host) return fail(403);
-			if (req.url === "/tabs") {
-				const origin = req.headers.origin;
-				if (origin !== `http://localhost:${port}` && origin !== `http://127.0.0.1:${port}`)
-					return fail(403);
-				res.setHeader("Access-Control-Allow-Origin", origin);
-				res.setHeader("Vary", "Origin");
-				if (req.method === "OPTIONS") {
-					res.setHeader("Access-Control-Allow-Methods", "POST");
-					res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-					return fail(204);
-				}
-				if (req.method !== "POST" || req.headers["content-type"] !== "application/json" ||
-					req.headers.authorization || req.headers.cookie) return fail(403);
-				if (performance.now() < nextTabs) return fail(429);
-				nextTabs = performance.now() + 250;
-				try {
-					let size = 0;
-					const chunks = [];
-					for await (const chunk of req) {
-						size += chunk.length;
-						if (size > 512 * 1024) return fail(413);
-						chunks.push(chunk);
-					}
-					publishTabs(JSON.parse(Buffer.concat(chunks).toString()));
-					return fail(204);
-				} catch { return fail(400); }
-			}
 			const asset = assets.get(req.url);
 			if (req.method === "GET" && asset)
 				return res
@@ -328,6 +301,7 @@ export function adminServer({ digest, port, action, audit }) {
 	);
 	server.maxConnections = 24;
 	server.setTimeout(10000, (s) => s.destroy());
+	attachDesktop(server,port);
 	return server;
 }
 

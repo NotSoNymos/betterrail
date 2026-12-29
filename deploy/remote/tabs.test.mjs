@@ -1,19 +1,36 @@
-import vm from "node:vm";
-import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
-const fields={};const storage={getItem:k=>storage[k]};
-const layout={frame:{center:{kind:"split",children:[{kind:"group",id:"first"},{kind:"group",id:"second"}]}},viewsByWorkspace:{w:{groups:{second:{tabs:[{kind:"chat",sessionId:"s2"}]},first:{tabs:[{kind:"chat",sessionId:"s",name:"SECRET"},{kind:"file",path:"SECRET"},{kind:"chat",sessionId:"out"},{kind:"chat",sessionId:"s3"}]}}}}};
-const key='thinkrail:workbench:["http://localhost:24242","id"]';
-storage[key]=JSON.stringify(layout);
-storage["betterrail.chatGroups.v1"]=JSON.stringify([{id:"group",title:"Group",color:3,folded:true,members:["s","s3"]}]);
-const window={addEventListener(){}};window.top=window;
-let sync,rows;
-vm.runInNewContext(readFileSync(new URL('./tabs.user.js', import.meta.url),'utf8'),{window,console,location:{port:"24242",origin:"http://localhost:24242"},localStorage:storage,sessionStorage:{getItem:()=>"id"},fetch:async(url,{body})=>{assert(!body.includes("SECRET"));rows=JSON.parse(body);return {ok:true}},AbortSignal,setInterval:f=>sync=f});
-await new Promise(r=>setImmediate(r))
-assert.deepEqual(rows.map(x=>x.sessionId),["s","s3","out","s2"])
-assert.equal(rows[1].group.folded,true)
-layout.viewsByWorkspace.w.groups.first.tabs=[]
-storage[key]=JSON.stringify(layout)
-await sync()
-assert.deepEqual(rows.map(x=>x.sessionId),["s2"])
-console.log("browser projection OK")
+import { once } from "node:events";
+import test from "node:test";
+import { WebSocket } from "ws";
+import { adminServer } from "./panel.mjs";
+import { tabChange } from "./mobile.mjs";
+
+test("desktop socket requires exact local UI origin", async t=>{
+ const server=adminServer({port:24242,digest:"a".repeat(64)});
+ server.listen(0,"127.0.0.1");
+ await once(server,"listening");
+ t.after(()=>server.close());
+ const url="ws://127.0.0.1:"+server.address().port+"/tabs";
+ const foreign=new WebSocket(url,{origin:"http://localhost:24111"});
+ await once(foreign,"error");
+ const local=new WebSocket(url,{origin:"http://localhost:24242"});
+ await once(local,"open");
+ local.close();
+ await once(local,"close");
+});
+
+test("only authorized developer may edit visible groups; rebuild messages",()=>{
+ const auth={request:(_,p)=>p.workspaceId==="w"&&p.sessionId==="s"};
+ const first={workspaceId:"w",sessionId:"s",group:{id:"group"}};
+ const other={workspaceId:"x",sessionId:"x",group:first.group};
+ const edit={workspaceId:"w",sessionId:"s",op:"fold",folded:true};
+ const changes=(p,role="developer",rows=[first])=>tabChange(p,auth,role,rows,new Map());
+ assert.deepEqual(changes({...edit,extra:1}),edit);
+ assert.equal(changes(edit,"viewer"),undefined);
+ assert.equal(changes(edit,"operator"),undefined);
+ assert.equal(changes(edit,"developer",[first,other]),undefined);
+ assert.equal(changes({...edit,sessionId:"x"}),undefined);
+ assert.equal(changes({...edit,op:"before",target:"x"}),undefined);
+ assert.equal(changes({...edit,op:"create",color:6,title:"Review"}),undefined);
+ assert.equal(changes({...edit,op:"delete"}),undefined);
+});
