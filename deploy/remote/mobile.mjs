@@ -3,7 +3,10 @@ import { WebSocket, WebSocketServer } from "ws";
 import { access } from "./access.mjs";
 import { approve } from "./approval.mjs";
 
+import { answer, question, suggestions } from "./interactions.mjs";
+
 const methods = new Set([
+	"ask.answer",
 	"desktop.edit",
 	"project.list",
 	"workspace.list",
@@ -283,7 +286,19 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		write({ channel: "desktop.tabs", data });
 	}
 	socket.once("close", () => subscribers.delete(syncTabs));
-	let selected;
+	let selected, form;
+	// A form belongs to this tunnel and only to its selected session.
+	function respond(id, raw) {
+		const scope = auth.request("session.getMessages", raw);
+		if (!auth.directPrompts || !scope || scope.sessionId !== selected || !form) return deny(id);
+		const response = answer(form, raw);
+		if (!response || !allowPrompt()) return deny(id);
+		const params = { sessionId: selected, toolCallId: form.toolCallId, response };
+		form = undefined;
+		audit("ask.answer", device);
+		pending.set(id, { method: "ask.answer", params: scope });
+		ws.send(JSON.stringify({ id, method: "session.respondToTool", params }));
+	}
 	ws.on("message", (raw) => {
 		try {
 			let packet = JSON.parse(raw.toString());
@@ -291,6 +306,13 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (!channels.has(packet.channel)) return;
 				const d = auth.push(packet.channel, packet.data);
 				if (!d) return;
+				if (
+					d.sessionId === selected &&
+					(packet.channel === "session.deleted" ||
+						(packet.channel === "session.state" &&
+							d.state?.needsInput?.toolCallId !== form?.toolCallId))
+				)
+					form = undefined;
 				packet = { channel: packet.channel, data: d };
 				if (packet.channel === "pi.event") {
 					if (!selected || d.sessionId !== selected) return;
@@ -311,6 +333,19 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				const { method, params } = item;
 				pending.delete(packet.id);
 				ws.send(JSON.stringify({ ack: [packet.id] }));
+				if (method === "ask.answer") {
+					if (
+						!auth.request("session.getMessages", params) ||
+						!packet.ok ||
+						packet.result?.ok !== true
+					)
+						return write({
+							id: packet.id,
+							ok: false,
+							error: "Ответ не принят. Проверьте, открыт ли ещё вопрос.",
+						});
+					return write({ id: packet.id, ok: true, result: {} });
+				}
 				if (!auth.request(method, params)) return deny(packet.id);
 				if (!packet.ok) return write({ id: packet.id, ok: false, error: "ПК отклонил запрос" });
 				packet = { id: packet.id, ok: true, result: auth.filter(method, params, packet.result) };
@@ -319,6 +354,11 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 						titles.set(row.sessionId, String(row.title || row.firstPrompt || "").slice(0, 120));
 				if (method === "session.getMessages") {
 					const result = packet.result;
+					if (selected === params.sessionId && record.role === "developer") {
+						result.suggestions = suggestions(result.summary.state, result.messages);
+						form = auth.directPrompts ? question(result.summary.state, result.messages) : undefined;
+						if (form) result.ask = form;
+					}
 					const messages = [];
 					let left = 2000000;
 					for (const msg of result.messages.slice(-500).reverse()) {
@@ -392,6 +432,10 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				last = now;
 				if (--budget < 0) return end();
 				seen.add(id);
+				if (method === "ask.answer") {
+					respond(id, raw);
+					continue;
+				}
 				if (method === "desktop.edit") {
 					applyEdit(id, raw);
 					continue;
@@ -412,7 +456,10 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 					}
 					continue;
 				}
-				if (method === "session.getMessages") selected = params.sessionId;
+				if (method === "session.getMessages" && selected !== params.sessionId) {
+					selected = params.sessionId;
+					form = undefined;
+				}
 				if (
 					["session.abort", "session.toggleModelPause", "session.create", "chat.create"].includes(
 						method,

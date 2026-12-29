@@ -12,7 +12,7 @@ mkdir "$stage/remote"
 install -m755 "$binary" "$stage/betterrail"
 install -m644 "$license" "$stage/LICENSE"
 install -m755 install-linux.sh "$stage/"
-install -m644 access.mjs approval.mjs gateway.mjs mobile.mjs panel.mjs remote.mjs scan.mjs security.mjs tunnel.mjs panel.html panel.css panel.js scan.html package*.json betterrail-remote.{service,socket} README.md install-service.sh "$stage/remote/"
+install -m644 access.mjs approval.mjs gateway.mjs interactions.mjs mobile.mjs panel.mjs remote.mjs scan.mjs security.mjs tunnel.mjs panel.html panel.css panel.js scan.html package*.json betterrail-remote.{service,socket} README.md install-service.sh "$stage/remote/"
 cd "$stage"
 npm ci --prefix remote --ignore-scripts --omit=dev --no-audit --no-fund
 files=(betterrail LICENSE remote install-linux.sh)

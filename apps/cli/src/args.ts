@@ -35,9 +35,10 @@ THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Both take \`--help\`.
 Options:
   --no-live      Disable trusted local updates (Linux binary, first argument).
   --live         Explicitly enable live updates (default on Linux, first argument).
-  --takeover     Apply compatible server modules to an existing live engine.
+  --takeover     Apply compatible server modules and UI.
+  --live-ui      Switch only the web UI of a compatible live engine.
   --live-status  Print engine PID and live revisions.
-  --rollback     Swap the current and previous server revisions.
+  --rollback     Swap the current and previous live revisions.
   --port <n>     Listen port (default ${DEFAULT_PORT}; falls back to a free port if taken).
   --host <h>     Bind host (default ${DEFAULT_HOST}).
   --no-open      Don't open the browser (e.g. headless / remote host).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseSubcommand } from "./args";
 import {
@@ -33,11 +33,21 @@ async function stage(
 	return dir;
 }
 
+const build = { ...revision, web: webAssetsVersion };
+function resolveWeb(id: string) {
+	if (!/^[a-f0-9]{16}$/.test(id)) throw new Error("Invalid UI version");
+	const dir = join(stagingRoot(), "web", id);
+	if (readFileSync(`${dir}.complete`, "utf8") !== id || !existsSync(join(dir, "index.html")))
+		throw new Error("Incomplete UI");
+	return dir;
+}
 const operation = Bun.argv[2] ?? "";
-if (["--takeover", "--rollback", "--live-status"].includes(operation)) {
+if (["--live-ui", "--takeover", "--rollback", "--live-status"].includes(operation)) {
 	if (Bun.argv.length !== 3) throw new Error("Live control takes no additional arguments");
 	try {
-		console.log(JSON.stringify(await sendLive(operation, revision)));
+		if (operation === "--live-ui" || operation === "--takeover")
+			await stage("web", webAssetsVersion, embeddedWebAssets);
+		console.log(JSON.stringify(await sendLive(operation, build)));
 	} catch (err) {
 		console.error("Live control failed:", String(err));
 		process.exit(1);
@@ -74,7 +84,7 @@ if (liveMode) {
 		const activate = listenLive();
 		const { controller } = await import("@thinkrail/server/live");
 		const { bindings } = await import("@thinkrail/server/live-bindings");
-		activate(controller(revision, bindings));
+		activate(controller(build, bindings, resolveWeb));
 		console.log("BetterRail live ready");
 	} catch (error) {
 		if (explicit) throw error;

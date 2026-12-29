@@ -1,7 +1,7 @@
 import "./index.css";
 import { useT } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { initChatPreferencesPersistence } from "./chat/chatPreferences";
 import { initModelVisibilityPersistence } from "./chat/modelVisibility";
@@ -89,6 +89,41 @@ const installedWebHalvesReady = followInstalledWebExtensions({
 	remember: (any) => writePreference(preferences, INSTALLED_WEB_HALVES_KEY, String(any)),
 });
 
+function LiveUpdate() {
+	const t = useT();
+	const [changed, setChanged] = useState(false);
+	useEffect(() => {
+		const id = document.querySelector<HTMLMetaElement>('meta[name="betterrail-ui"]')?.content;
+		if (!id) return;
+		const abort = new AbortController();
+		const check = () => {
+			if (document.hidden) return;
+			void fetch("/__betterrail/live-ui", { signal: abort.signal, cache: "no-store" })
+				.then((r) => r.json())
+				.then((value) => {
+					if (typeof value === "string" && !abort.signal.aborted) setChanged(value !== id);
+				})
+				.catch(() => {});
+		};
+		const timer = setInterval(check, 10000);
+		document.addEventListener("visibilitychange", check);
+		return () => {
+			abort.abort();
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", check);
+		};
+	}, []);
+	if (!changed) return null;
+	return (
+		<button
+			type="button"
+			className="fixed top-3 left-1/2 z-50 -translate-x-1/2 rounded border bg-primary-soft text-text-default p-2 shadow-lg"
+			onClick={() => window.location.reload()}
+		>
+			{t("components.errorBoundary.reload")}
+		</button>
+	);
+}
 function App() {
 	useLocaleSync();
 	const t = useT();
@@ -99,6 +134,7 @@ function App() {
 					<Shell />
 				</AppResourceHost>
 				<DictationLayer />
+				<LiveUpdate />
 			</TooltipProvider>
 		</ErrorBoundary>
 	);

@@ -534,7 +534,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				return serveWorktreeView(req.method, url);
 			}
 			if (staticDir) {
-				return serveStatic(url.pathname, staticDir);
+				const ui = liveServer.ui;
+				if (ui && url.pathname === "/__betterrail/live-ui")
+					return Response.json(ui.id, { headers: { "Cache-Control": "no-store" } });
+				return serveStatic(url.pathname, ui?.dir ?? staticDir, ui);
 			}
 			return new Response("not found", { status: 404 });
 		},
@@ -1476,12 +1479,32 @@ function restoreSeamDefaults(): void {
 	setModelListingPublisher(null);
 }
 
-async function serveStatic(pathname: string, staticDir: string): Promise<Response> {
+async function serveStatic(
+	pathname: string,
+	staticDir: string,
+	ui?: typeof liveServer.ui,
+): Promise<Response> {
 	const safe = normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, "");
 	const requested = safe === "/" || safe === "" ? "index.html" : safe;
 	const file = Bun.file(join(staticDir, requested));
-	if (await file.exists()) return new Response(file);
+	if (requested !== "index.html" && requested !== "/index.html" && (await file.exists()))
+		return new Response(file);
+	if (ui?.fallback && safe.startsWith("/assets/")) {
+		const old = Bun.file(join(ui.fallback, safe));
+		if (await old.exists()) return new Response(old);
+	}
 	const index = Bun.file(join(staticDir, "index.html"));
-	if (await index.exists()) return new Response(index);
+	if (await index.exists()) {
+		const headers = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+		return new Response(
+			ui
+				? (await index.text()).replace(
+						"<head>",
+						`<head><meta name="betterrail-ui" content="${ui.id}">`,
+					)
+				: index,
+			{ headers },
+		);
+	}
 	return new Response("not found", { status: 404 });
 }

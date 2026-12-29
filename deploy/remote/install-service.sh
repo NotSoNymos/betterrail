@@ -21,7 +21,7 @@ mkdir -p /opt
 stage=$(mktemp -d /opt/.br93.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/code"
-install -m644 access.mjs approval.mjs gateway.mjs mobile.mjs panel.mjs remote.mjs scan.mjs security.mjs tunnel.mjs panel.html panel.css panel.js scan.html package*.json "$stage/code/"
+install -m644 access.mjs approval.mjs gateway.mjs interactions.mjs mobile.mjs panel.mjs remote.mjs scan.mjs security.mjs tunnel.mjs panel.html panel.css panel.js scan.html package*.json "$stage/code/"
 cp -R --no-preserve=ownership node_modules "$stage/code/"
 if [[ -n $(find "$stage/code" ! -type f ! -type d -print -quit) ]]; then exit 1; fi
 chmod -R u=rwX,go=rX "$stage/code"

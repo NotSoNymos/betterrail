@@ -64,3 +64,27 @@ test("handlers already running finish in their original revision", async () => {
 	control("--rollback");
 	expect(await invoke()).toBe("first");
 });
+test("UI switches preserve server code, fail atomically and roll back together", () => {
+	const control = controller(
+		{ ...initial, web: "a" },
+		{ handlers: {}, state: {}, history: {}, ignored: {} },
+		(id) => {
+			if (id === "bad") throw new Error("incomplete");
+			return `/${id}`;
+		},
+	);
+	try {
+		const first = control("--takeover", { ...revision, web: "b" });
+		const api = live.current;
+		const changed = control("--live-ui", { ...initial, web: "c" });
+		expect(live.current).toBe(api);
+		expect(live.ui?.fallback).toBe("/b");
+		expect(() => control("--live-ui", { ...revision, web: "bad" })).toThrow();
+		expect(() => control("--live-ui", { ...revision, engine: "bad", web: "d" })).toThrow();
+		expect(control("--live-status")).toEqual(changed);
+		expect(control("--rollback").active).toBe(first.active);
+		expect(live.ui?.dir).toBe("/b");
+	} finally {
+		delete live.ui;
+	}
+});

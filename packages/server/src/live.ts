@@ -21,8 +21,8 @@ const required = {
 } as const;
 type Name = keyof Api;
 export type Bindings = Record<Name, Record<string, unknown>>;
-export type Revision = { engine: string; code: Record<Name, string> };
-export const live: { current?: Api } = {};
+export type Revision = { engine: string; web?: string; code: Record<Name, string> };
+export const live: { current?: Api; ui?: { id: string; dir: string; fallback?: string } } = {};
 function revisionId(revision: Revision) {
 	return createHash("sha256").update(JSON.stringify(revision)).digest("hex").slice(0, 16);
 }
@@ -56,31 +56,56 @@ function prepare(revision: Revision, bindings: Bindings): Api {
 		throw new Error("Live self-test failed");
 	return api;
 }
-export function controller(initial: Revision, bindings: Bindings) {
-	let active: { id: string; api?: Api } = { id: revisionId(initial) };
+export function controller(
+	initial: Revision,
+	bindings: Bindings,
+	resolveWeb?: (id: string) => string,
+) {
+	function snapshot(revision: Revision, api?: Api) {
+		const web = revision.web;
+		if (resolveWeb && !web) throw new Error("Missing UI");
+		const dir = web && resolveWeb?.(web);
+		return { revision, id: revisionId(revision), api, dir };
+	}
+	let active = snapshot(initial);
 	let saved: typeof active | undefined;
+	function publish() {
+		if (active.api) live.current = active.api;
+		else delete live.current;
+		const {
+			dir,
+			revision: { web },
+		} = active;
+		if (dir && web && live.ui?.id !== web)
+			live.ui = { id: web, dir, ...(live.ui ? { fallback: live.ui.dir } : {}) };
+	}
+	publish();
 	return (command: string, next?: Revision) => {
-		if (command === "--takeover") {
+		if (command === "--takeover" || command === "--live-ui") {
 			if (!next || next.engine !== initial.engine)
 				throw new Error("Engine mismatch. Restart required.");
-			const id = revisionId(next);
-			if (active.id !== id) {
-				const api = prepare(next, bindings);
+			const uiOnly = command === "--live-ui";
+			if (uiOnly && (!resolveWeb || !next.web)) throw new Error("UI unavailable");
+			const candidate = uiOnly && next.web ? { ...active.revision, web: next.web } : next;
+			if (active.id !== revisionId(candidate)) {
+				const installed = snapshot(candidate, uiOnly ? active.api : prepare(candidate, bindings));
 				saved = active;
-				active = { id, api };
-				live.current = api;
+				active = installed;
+				publish();
 			}
 		} else if (command === "--rollback") {
 			if (!saved) throw new Error("No previous revision");
+			if (saved.revision.web) resolveWeb?.(saved.revision.web);
 			[active, saved] = [saved, active];
-			if (active.api) live.current = active.api;
-			else delete live.current;
+			publish();
 		} else if (command !== "--live-status") throw new Error("Unknown live command");
 		return {
 			pid: process.pid,
 			engine: initial.engine,
 			active: active.id,
 			previous: saved?.id ?? null,
+			web: active.revision.web ?? null,
+			previousWeb: saved?.revision.web ?? null,
 			modules: Object.keys(required),
 		};
 	};

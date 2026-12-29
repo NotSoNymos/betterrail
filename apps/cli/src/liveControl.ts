@@ -132,7 +132,11 @@ export async function sendLive(command: string, revision: Revision) {
 	const path = join(dir, name, randomUUID());
 	const reply = `${path}.reply`;
 	const expires = Date.now() + 15000;
-	publish(path, { command, revision: command === "--takeover" ? revision : undefined, expires });
+	publish(path, {
+		command,
+		revision: command === "--takeover" || command === "--live-ui" ? revision : undefined,
+		expires,
+	});
 	try {
 		while (Date.now() < expires) {
 			if (existsSync(reply)) {

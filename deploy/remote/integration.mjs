@@ -234,6 +234,7 @@ for (const role of ["viewer", "operator", "developer"]) {
 		const wss = new WebSocketServer({ server: engine });
 		const calls = [];
 		const prompts = [];
+		const responses = [];
 		wss.on("connection", (ws) => {
 			ws.send(
 				JSON.stringify({
@@ -246,6 +247,11 @@ for (const role of ["viewer", "operator", "developer"]) {
 				if (!msg.method) return;
 				calls.push(msg.method);
 				if (msg.method === "session.nudge") prompts.push(msg.params);
+				if (msg.method === "session.respondToTool") {
+					responses.push(msg.params);
+					ws.send(JSON.stringify({ id: msg.id, ok: true, result: { ok: true } }));
+					return;
+				}
 				ws.send(
 					JSON.stringify({
 						id: msg.id,
@@ -260,9 +266,26 @@ for (const role of ["viewer", "operator", "developer"]) {
 										: msg.method === "session.list"
 											? [{ sessionId: "example", workspaceId: "w" }]
 											: {
-													summary: { sessionId: "example", workspaceId: "w" },
+													summary: {
+														sessionId: "example",
+														workspaceId: "w",
+														state: { needsInput: { kind: "tool-response", toolCallId: "q" } },
+													},
 													messages: [
-														{ role: "assistant", content: [{ type: "text", text: "hello" }] },
+														{
+															role: "assistant",
+															content: [
+																{ type: "text", text: "hello" },
+																{
+																	type: "toolCall",
+																	name: "ask_user_question",
+																	id: "q",
+																	arguments: {
+																		questions: [{ question: "Pick", options: [{ label: "A" }] }],
+																	},
+																},
+															],
+														},
 													],
 												},
 					}),
@@ -333,7 +356,24 @@ for (const role of ["viewer", "operator", "developer"]) {
 		send("m7", "session.nudge", { text: "test", workspaceId: "hidden" });
 		assert.equal((await read()).ok, false);
 		send("m1", "session.getMessages");
-		assert.equal((await read()).result.messages[0].content, "hello");
+		const page = (await read()).result;
+		assert.equal(page.messages[0].content, "hello\n↳ ask_user_question");
+		assert.equal(!!page.ask, directPrompts);
+		const pick = {
+			toolCallId: "q",
+			cancelled: false,
+			answers: [{ selected: [0], custom: "", reason: "", notes: "" }],
+		};
+		send("m51", "ask.answer", { ...pick, workspaceId: "hidden" });
+		assert.equal((await read()).ok, false);
+		send("m52", "ask.answer", { ...pick, toolCallId: "stale" });
+		assert.equal((await read()).ok, false);
+		send("m53", "ask.answer", pick);
+		assert.equal((await read()).ok, directPrompts);
+		send("m54", "ask.answer", pick);
+		assert.equal((await read()).ok, false);
+		assert.equal(responses.length, directPrompts ? 1 : 0);
+		if (directPrompts) assert.equal(responses[0].response.answers[0].answer, "A");
 		for (let i = 0; i < 2; i++) {
 			send(`m${10 + i}`, "session.nudge", { text: `hello${i}`, extra: "ignored" });
 			const response = await read();
@@ -354,7 +394,7 @@ for (const role of ["viewer", "operator", "developer"]) {
 			"workspace.list",
 			"session.list",
 			"session.getMessages",
-			...(directPrompts ? ["session.nudge", "session.nudge"] : []),
+			...(directPrompts ? ["session.respondToTool", "session.nudge", "session.nudge"] : []),
 		]);
 	});
 }
