@@ -29,6 +29,29 @@ const channels = new Set([
 ]);
 const limit = 16 * 1024 * 1024;
 
+// A one-way, in-memory projection. No session text or desktop commands.
+let desktopTabs = null;
+const subscribers = new Set();
+const validId = (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+export function publishTabs(rows) {
+    if (!Array.isArray(rows) || rows.length > 2000) throw Error("Invalid layout");
+    const next = rows.map(({workspaceId, sessionId, group}) => {
+        if (!validId(workspaceId) || !validId(sessionId)) throw Error("Invalid tab");
+        const tab = {workspaceId, sessionId};
+        if (group != null) {
+            const {id, title, color, folded} = group;
+            if (!validId(id) || typeof title !== "string" || title.length > 100 ||
+                !Number.isInteger(color) || color < 0 || color > 5 || typeof folded !== "boolean")
+                throw Error("Invalid group");
+            tab.group = {id, title, color, folded};
+        }
+        return tab;
+    });
+    if (JSON.stringify(next) === JSON.stringify(desktopTabs)) return;
+    desktopTabs = next;
+    for (const notify of subscribers) notify();
+}
+
 export function serveMobile(socket, port, record, { root, audit, allowPrompt }) {
 	const auth = access(record);
 	const device = record.pin.slice(0, 12);
@@ -122,6 +145,16 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		queue.push({ bytes: header, offset: 0 }, { bytes: payload, offset: 0 });
 		if (queue.length === 2) pump();
 	}
+	let lastLayout;
+	function syncTabs() {
+		if (!desktopTabs || socket.destroyed) return;
+		const tabs = desktopTabs.filter(tab => auth.request("session.getMessages", tab));
+		const encoded = JSON.stringify(tabs);
+		if (lastLayout === encoded) return;
+		lastLayout = encoded;
+		write({ channel: "desktop.tabs", data: { tabs } });
+	}
+	socket.once("close", () => subscribers.delete(syncTabs));
 	let selected;
 	ws.on("message", (raw) => {
 		try {
@@ -189,6 +222,9 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				}
 			}
 			write(packet);
+			if (packet.id && !socket.destroyed) subscribers.add(syncTabs);
+			if (packet.id || packet.channel === "session.deleted" || packet.channel === "workspace.removed")
+				syncTabs();
 		} catch {
 			end();
 		}
