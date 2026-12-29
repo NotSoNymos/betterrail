@@ -86,6 +86,24 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 	socket.setTimeout(600000, end);
 	ws.on("error", end);
 	ws.on("close", () => socket.destroy());
+	// Keep TLS writes below the relay's 256 KiB WebSocket message limit.
+	// Serialize callbacks so TLS cannot coalesce a burst of writes into one frame.
+	const queue = [];
+	let queued = 0;
+	function pump() {
+		if (!queue.length || socket.destroyed) return;
+		const item = queue[0];
+		const chunk = item.bytes.subarray(item.offset, item.offset + 64 * 1024);
+		socket.write(chunk, (err) => {
+			if (err) return end();
+			item.offset += chunk.length;
+			if (item.offset === item.bytes.length) {
+				queued -= item.bytes.length;
+				queue.shift();
+			}
+			pump();
+		});
+	}
 	function write(packet) {
 		const payload = Buffer.from(JSON.stringify(packet));
 		if (payload.length > limit) {
@@ -97,11 +115,12 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				});
 			return;
 		}
-		if (socket.writableLength > limit) return end();
+		if (queued + payload.length + 4 > 2 * limit || queue.length >= 2048) return end();
 		const header = Buffer.alloc(4);
 		header.writeUInt32BE(payload.length);
-		socket.write(header);
-		socket.write(payload);
+		queued += header.length + payload.length;
+		queue.push({ bytes: header, offset: 0 }, { bytes: payload, offset: 0 });
+		if (queue.length === 2) pump();
 	}
 	let selected;
 	ws.on("message", (raw) => {
