@@ -98,3 +98,117 @@ test("Intercom includes only conversation fields and reply metadata", () => {
 	assert.deepEqual(a.filter("session.intercom", p, [{...line, private: "hide"}]), [line]);
 	assert.equal(a.request("session.intercom", {...p, workspaceId: "other"}), undefined);
 });
+
+import net from "node:net";
+import { once } from "node:events";
+import { WebSocketServer } from "ws";
+import { serveMobile, visibleMessages, pageDelta } from "./mobile.mjs";
+
+test("Intercom filtering preserves normal text and unrelated custom messages", () => {
+	const plain = {role:"user", content:"intercom_message"};
+	const custom = {role:"custom", customType:"other",content:"keep"};
+	const text = {type:"text",text:"Summary"};
+	assert.deepEqual(visibleMessages([
+		plain, custom, {role:"custom",customType:"intercom_message",content:"private"},
+		{role:"assistant",content:[text,{type:"toolCall",name:"intercom_send"}]},
+		{role:"toolResult",toolName:"intercom_send",content:"sent"}
+	]), [plain, custom, {role:"assistant",content:[text]}]);
+	const diff = pageDelta("session.getMessages",{messages:[plain,custom]},{messages:[plain]});
+	assert.deepEqual(diff,{keep:1,messages:[]});
+});
+
+test("one startup call, scoped stream, deltas, no idle reads and clean unsubscribe", {timeout:5000}, async t => {
+	const engine = new WebSocketServer({host:"127.0.0.1",port:0});
+	await once(engine,"listening");
+	const scope = {workspaceId:"w",sessionId:"s"};
+	let peer, delayed;
+	const calls = [];
+	const messages = [{role:"user",content:"first"}];
+	const results = {
+		"project.list":[{id:"p"},{id:"blocked"}],
+		"workspace.list":[{id:"w",projectId:"p"}],
+		"session.list":[{...scope,title:"ok",firstPrompt:"long"}],
+		"session.getMessages":{summary:scope,messages},
+		"todo.list":{groups:[],todos:[]},
+		"session.intercom":[{peer:"Test",text:"OK"}],
+	};
+	engine.on("connection",ws => {
+		peer = ws;
+		ws.send(JSON.stringify({channel:"server.welcome",data:{protocolVersion:151}}));
+		ws.on("message",raw => {
+			const {method,id} = JSON.parse(raw);
+			if (!method) return;
+			calls.push(method);
+			const reply = () => ws.send(JSON.stringify({id,ok:true,result:results[method]}));
+			if (id && method === "session.getMessages" && delayed === true) delayed = reply;
+			else reply();
+		});
+	});
+	const server = net.createServer(sock=>serveMobile(sock,engine.address().port,
+		{pin:"test",role:"viewer",scope:"p"},{audit:()=>{}}));
+	server.listen(0,"127.0.0.1");
+	await once(server,"listening");
+	const client = net.connect(server.address().port,"127.0.0.1");
+	t.after(()=>{client.destroy();peer?.terminate();server.close();engine.close()});
+	let buf=Buffer.alloc(0);
+	const next=async()=>{
+		while (buf.length<4 || buf.length<4+buf.readUInt32BE()) {
+			const [chunk]=await once(client,"data");
+			buf=Buffer.concat([buf,chunk]);
+		}
+		const size=buf.readUInt32BE()+4;
+		const packet=JSON.parse(buf.subarray(4,size));
+		buf=buf.subarray(size);
+		return packet;
+	};
+	const send=(id,method,params={})=>{
+		const bytes=Buffer.from(JSON.stringify({id,method,params}));
+		const header=Buffer.alloc(4);
+		header.writeUInt32BE(bytes.length);
+		client.write(Buffer.concat([header,bytes]));
+	};
+	const event=event=>peer.send(JSON.stringify({channel:"pi.event",data:{...scope,event}}));
+	assert.equal((await next()).data.livePages,1);
+	send("m1","mobile.start",{projectId:"blocked"});
+	const boot=(await next()).result;
+	assert.deepEqual(boot.projects,[{id:"p"}]);
+	assert.equal(boot.rows[0].firstPrompt,undefined);
+	assert.equal(calls.length,3);
+	send("m2","session.getMessages",{...scope,token:1});
+	assert.deepEqual((await next()).data.result.messages,messages);
+	assert.equal((await next()).ok,true);
+	event({type:"message_update",assistantMessageEvent:{type:"text_delta",delta:"yes"}});
+	assert.equal((await next()).data.delta,"yes");
+	messages.push({role:"assistant",content:"yes"});
+	event({type:"message_end",message:{role:"assistant"}});
+	event({type:"agent_end"});
+	const patch=(await next()).data;
+	assert.equal(patch.commit,true);
+	assert.equal(patch.result.keep,1);
+	assert.deepEqual(patch.result.messages,[messages[1]]);
+	assert.equal(calls.length,5);
+	send("m3","todo.list",{...scope,token:2});
+	assert.equal((await next()).data.token,2);
+	assert.equal((await next()).ok,true);
+	results["todo.list"].todos.push({title:"task"});
+	event({type:"tool_execution_end"});
+	assert.equal((await next()).data.result.todos[0].title,"task");
+	send("m4","session.intercom",{...scope,token:3});
+	assert.equal((await next()).data.result[0].text,"OK");
+	assert.equal((await next()).ok,true);
+	send("m5","mobile.leave");
+	assert.equal((await next()).ok,true);
+	delayed=true;
+	send("m6","session.getMessages",{...scope,token:4});
+	send("m7","todo.list",{...scope,token:5});
+	assert.equal((await next()).ok,false);
+	assert.equal((await next()).data.token,5);
+	assert.equal((await next()).id,"m7");
+	delayed();
+	send("m8","mobile.leave");
+	assert.equal((await next()).id,"m8");
+	const count=calls.length;
+	event({type:"message_end"});
+	await new Promise(resolve=>setTimeout(resolve,220));
+	assert.equal(calls.length,count);
+});

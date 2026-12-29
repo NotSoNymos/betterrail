@@ -6,6 +6,8 @@ import { approve } from "./approval.mjs";
 import { answer, question, suggestions } from "./interactions.mjs";
 
 const methods = new Set([
+	"mobile.start",
+	"mobile.leave",
 	"ask.answer",
 	"desktop.edit",
 	"project.list",
@@ -31,6 +33,28 @@ const channels = new Set([
 	"workspace.removed",
 	"project.updated",
 ]);
+const pages = new Set(["session.getMessages", "todo.list", "session.intercom"]);
+const communication = name => typeof name === "string" && /^intercom(?:$|[_.-])/.test(name);
+
+export function visibleMessages(rows) {
+	return rows.flatMap(msg => {
+		if (msg.role === "custom" && ["intercom_message", "intercom_sent"].includes(msg.customType))
+			return [];
+		if (msg.role === "toolResult" && communication(msg.toolName)) return [];
+		if (msg.role !== "assistant" || !Array.isArray(msg.content)) return [msg];
+		const content = msg.content.filter(part => part.type !== "toolCall" || !communication(part.name));
+		return content.length || !msg.content.length ? [{...msg, content}] : [];
+	});
+}
+
+// Only the open page has a baseline. Ordered TLS frames carry a replacement suffix.
+export function pageDelta(method, before, after) {
+	if (method !== "session.getMessages" || !before) return after;
+	let keep = 0;
+	while (keep < before.messages.length && keep < after.messages.length &&
+		JSON.stringify(before.messages[keep]) === JSON.stringify(after.messages[keep])) keep++;
+	return {...after, keep, messages: after.messages.slice(keep)};
+}
 const limit = 16 * 1024 * 1024;
 
 // One authoritative desktop. Changes are never replayed to a replacement socket.
@@ -248,11 +272,12 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 			return;
 		}
 		if (queued + payload.length + 4 > 2 * limit || queue.length >= 2048) return end();
-		const header = Buffer.alloc(4);
-		header.writeUInt32BE(payload.length);
-		queued += header.length + payload.length;
-		queue.push({ bytes: header, offset: 0 }, { bytes: payload, offset: 0 });
-		if (queue.length === 2) pump();
+		const frame = Buffer.allocUnsafe(payload.length + 4);
+		frame.writeUInt32BE(payload.length);
+		payload.copy(frame, 4);
+		queued += frame.length;
+		queue.push({ bytes: frame, offset: 0 });
+		if (queue.length === 1) pump();
 	}
 	const titles = new Map();
 	let lastLayout;
@@ -292,7 +317,115 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		write({ channel: "desktop.tabs", data });
 	}
 	socket.once("close", () => subscribers.delete(syncTabs));
-	let selected, form;
+	let selected, form, watch, starting = false, heartbeat, queuedStart;
+	// These IDs cannot collide with phone RPCs. Local reads use the same ACLs as ordinary calls.
+	function local(method, raw) {
+		const params = auth.request(method, raw);
+		if (!params || pending.size >= 96 || socket.destroyed || ws.readyState !== WebSocket.OPEN)
+			return Promise.reject(new Error("Unavailable"));
+		const id = "local-" + randomUUID();
+		return new Promise((resolve, reject) => {
+			const timeout = setTimeout(() => {
+				pending.delete(id);
+				reject(new Error("Engine timeout"));
+			}, 25000).unref();
+			pending.set(id, {method, params, watch, finish: result => {
+				clearTimeout(timeout);
+				if (result === undefined) reject(new Error("Unavailable"));
+				else resolve(result);
+			}});
+			ws.send(JSON.stringify({id, method, params}));
+		});
+	}
+	async function start(id, raw) {
+		if (!raw || typeof raw !== "object") return deny(id);
+		if (starting) {
+			if (queuedStart) deny(queuedStart.id);
+			queuedStart = {id, raw};
+			return;
+		}
+		starting = true;
+		if (!heartbeat) heartbeat = setInterval(() => {
+			if (!socket.destroyed) write({channel:"live.ping", data:{}});
+		}, 25000).unref();
+		try {
+			const projects = await local("project.list", {});
+			const project = projects.find(p => p.id === raw.projectId) ?? projects[0];
+			const spaces = project ? await local("workspace.list", {projectId:project.id}) : [];
+			const rows = [];
+			let next = 0;
+			await Promise.all(Array.from({length:Math.min(6,spaces.length)}, async () => {
+				while (next < spaces.length) {
+					const workspaceId = spaces[next++].id;
+					const list = await local("session.list", {workspaceId});
+					for (const row of list) {
+						const title = String(row.title || row.firstPrompt || "").slice(0,160);
+						rows.push({...row,title,firstPrompt:undefined});
+					}
+				}
+			}));
+			if (socket.destroyed) return;
+			const visible = rows.filter(r => auth.request("session.getMessages", r));
+			subscribers.add(syncTabs);
+			syncTabs();
+			write({id, ok:true, result:{projects,projectId:project?.id,spaces,rows:visible}});
+		} catch {
+			if (!socket.destroyed) write({id,ok:false,error:"Не удалось получить список чатов"});
+		} finally {
+			starting = false;
+			if (queuedStart && !socket.destroyed) {
+				const next = queuedStart;
+				queuedStart = undefined;
+				void start(next.id, next.raw);
+			}
+		}
+	}
+	function leave() {
+		clearTimeout(watch?.timer);
+		if (watch?.id && !socket.destroyed) write({id:watch.id,ok:false,error:"Вкладка закрыта"});
+		watch = selected = form = undefined;
+	}
+	socket.once("close", () => {
+		clearInterval(heartbeat);
+		leave();
+		for (const item of pending.values()) item.finish?.();
+		pending.clear();
+	});
+	function invalidate() {
+		const w = watch;
+		if (!w) return;
+		if (w.busy) { w.dirty = true; return; }
+		if (!w.timer) w.timer = setTimeout(() => stream(w), 90);
+	}
+	async function stream(w) {
+		if (watch !== w) return;
+		w.timer = undefined;
+		w.busy = true;
+		const commit = w.commit, finished = w.finished;
+		w.commit = false;
+		try {
+			const value = await local(w.method, w.params);
+			if (watch !== w) return;
+			if (!auth.request(w.method, w.params)) return leave();
+			if (!w.before || JSON.stringify(w.before) !== JSON.stringify(value) || commit) {
+				const result = pageDelta(w.method, w.before, value);
+				if (Buffer.byteLength(JSON.stringify(result)) > limit - 1024) throw Error();
+				write({channel:"live.page", data:{sessionId:selected,token:w.token,result,
+					commit:!!commit && w.turn === finished}});
+				w.before = value;
+			}
+			if (w.id) write({id:w.id,ok:true,result:{}});
+			w.id = undefined;
+		} catch {
+			if (watch !== w) return;
+			if (w.id) { write({id:w.id,ok:false,error:"Не удалось открыть вкладку"}); w.id = undefined; }
+			else end(); // reconnect with a fresh baseline
+			leave();
+		} finally {
+			w.busy = false;
+			if (watch === w && w.dirty) { w.dirty = false; invalidate(); }
+		}
+	}
 	// A form belongs to this tunnel and only to its selected session.
 	function respond(id, raw) {
 		const scope = auth.request("session.getMessages", raw);
@@ -312,6 +445,15 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (!channels.has(packet.channel)) return;
 				const d = auth.push(packet.channel, packet.data);
 				if (!d) return;
+				if (packet.channel === "server.welcome") d.livePages = 1;
+				if (watch && !auth.request(watch.method, watch.params)) leave();
+				if (watch && d.sessionId === selected) {
+					if (packet.channel === "session.state") {
+						const state = JSON.stringify(d.state);
+						if (watch.state !== state) invalidate();
+						watch.state = state;
+					}
+				}
 				if (
 					d.sessionId === selected &&
 					(packet.channel === "session.deleted" ||
@@ -323,10 +465,24 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (packet.channel === "pi.event") {
 					if (!selected || d.sessionId !== selected) return;
 					const e = d.event ?? d;
+					if (watch) {
+						if (e.type === "message_start" && e.message?.role === "assistant") watch.turn++;
+						if (e.type === "message_update" && e.assistantMessageEvent?.type === "text_delta" &&
+							watch.finished === watch.turn) watch.turn++;
+						if (["message_end","agent_settled","agent_end","session_info_changed","tool_execution_end"].includes(e.type)) {
+							if ((e.type === "message_end" && e.message?.role === "assistant") ||
+								e.type === "agent_settled" || e.type === "agent_end") {
+								watch.commit = watch.method === "session.getMessages";
+								watch.finished = watch.turn;
+							}
+							invalidate();
+						}
+						if (watch.method !== "session.getMessages" || e.type !== "message_update") return;
+					}
 					if (e.type === "message_update") {
 						const delta = e.assistantMessageEvent;
 						if (delta?.type !== "text_delta") return;
-						packet.data = { sessionId: selected, type: "text_delta", delta: delta.delta };
+						packet.data = { sessionId: selected, type: "text_delta", delta: delta.delta, token: watch?.token };
 					} else if (
 						["agent_settled", "agent_end", "session_info_changed", "message_end"].includes(e.type)
 					) {
@@ -339,6 +495,7 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				const { method, params } = item;
 				pending.delete(packet.id);
 				ws.send(JSON.stringify({ ack: [packet.id] }));
+				if (item.finish && (!packet.ok || !auth.request(method, params))) return item.finish();
 				if (method === "ask.answer") {
 					if (
 						!auth.request("session.getMessages", params) ||
@@ -350,6 +507,7 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 							ok: false,
 							error: "Ответ не принят. Проверьте, открыт ли ещё вопрос.",
 						});
+					invalidate();
 					return write({ id: packet.id, ok: true, result: {} });
 				}
 				if (!auth.request(method, params)) return deny(packet.id);
@@ -367,13 +525,14 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 						titles.set(row.sessionId, String(row.title || row.firstPrompt || "").slice(0, 120));
 				if (method === "session.getMessages") {
 					const result = packet.result;
-					if (selected === params.sessionId && record.role === "developer") {
+					if ((!item.watch || item.watch === watch) && selected === params.sessionId && record.role === "developer") {
 						result.suggestions = suggestions(result.summary.state, result.messages);
 						form = auth.directPrompts ? question(result.summary.state, result.messages) : undefined;
 						if (form) result.ask = form;
 					}
 					const messages = [];
 					let left = 2000000;
+					result.messages = visibleMessages(result.messages);
 					for (const msg of result.messages.slice(-500).reverse()) {
 						const text =
 							typeof msg.content === "string"
@@ -404,6 +563,8 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 					result.total = result.messages.length;
 					result.messages = messages.reverse();
 				}
+				if (item.finish) return item.finish(packet.result);
+				if (["session.nudge","ask.answer","session.abort","session.toggleModelPause"].includes(method)) invalidate();
 			}
 			write(packet);
 			if (packet.id && !socket.destroyed) subscribers.add(syncTabs);
@@ -445,6 +606,8 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				last = now;
 				if (--budget < 0) return end();
 				seen.add(id);
+				if (method === "mobile.start") { void start(id, raw); continue; }
+				if (method === "mobile.leave") { leave(); write({id,ok:true,result:{}}); continue; }
 				if (method === "ask.answer") {
 					respond(id, raw);
 					continue;
@@ -467,6 +630,13 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 						audit("prompt_limit", device);
 						write({ id, ok: false, error: "Слишком частая отправка. Повторите через секунду." });
 					}
+					continue;
+				}
+				if (pages.has(method) && Number.isSafeInteger(raw.token)) {
+					leave();
+					selected = params.sessionId;
+					watch = {id, token:raw.token, params, method, turn:0};
+					void stream(watch);
 					continue;
 				}
 				if (method === "session.getMessages" && selected !== params.sessionId) {
