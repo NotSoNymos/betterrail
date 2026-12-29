@@ -246,7 +246,7 @@ for (const role of ["viewer", "operator", "developer"]) {
 				const msg = JSON.parse(raw.toString());
 				if (!msg.method) return;
 				calls.push(msg.method);
-				if (msg.method === "session.nudge") prompts.push(msg.params);
+				if (msg.method === "session.prompt") prompts.push(msg.params);
 				if (msg.method === "session.respondToTool") {
 					responses.push(msg.params);
 					ws.send(JSON.stringify({ id: msg.id, ok: true, result: { ok: true } }));
@@ -257,8 +257,8 @@ for (const role of ["viewer", "operator", "developer"]) {
 						id: msg.id,
 						ok: true,
 						result:
-							msg.method === "session.nudge"
-								? { disposition: "queued" }
+							msg.method === "session.prompt"
+								? { ok: true }
 								: msg.method === "project.list"
 									? [{ id: "p" }, { id: "other" }]
 									: msg.method === "workspace.list"
@@ -355,6 +355,8 @@ for (const role of ["viewer", "operator", "developer"]) {
 		await read();
 		send("m7", "session.nudge", { text: "test", workspaceId: "hidden" });
 		assert.equal((await read()).ok, false);
+		send("m88", "session.nudge", { text: "[thinkrail:todo-nudge] test" });
+		assert.equal((await read()).ok, false);
 		send("m1", "session.getMessages");
 		const page = (await read()).result;
 		assert.equal(page.messages[0].content, "hello\n↳ ask_user_question");
@@ -378,13 +380,11 @@ for (const role of ["viewer", "operator", "developer"]) {
 			send(`m${10 + i}`, "session.nudge", { text: `hello${i}`, extra: "ignored" });
 			const response = await read();
 			assert.equal(response.ok, directPrompts);
-			if (directPrompts) assert.equal(response.result.disposition, "queued");
+			if (directPrompts) assert.equal(response.result.disposition, "accepted");
 		}
 		assert.deepEqual(
 			prompts,
-			directPrompts
-				? [0, 1].map((i) => ({ sessionId: "example", workspaceId: "w", text: `hello${i}` }))
-				: [],
+			directPrompts ? [0, 1].map((i) => ({ sessionId: "example", text: `hello${i}` })) : [],
 		);
 		const closed = once(socket, "close");
 		send("m2", "terminal.create");
@@ -394,7 +394,7 @@ for (const role of ["viewer", "operator", "developer"]) {
 			"workspace.list",
 			"session.list",
 			"session.getMessages",
-			...(directPrompts ? ["session.respondToTool", "session.nudge", "session.nudge"] : []),
+			...(directPrompts ? ["session.respondToTool", "session.prompt", "session.prompt"] : []),
 		]);
 	});
 }
