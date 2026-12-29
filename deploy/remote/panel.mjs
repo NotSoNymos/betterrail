@@ -5,6 +5,7 @@ import { join } from "node:path";
 import qr from "qrcode-generator";
 import { WebSocket } from "ws";
 import { grant } from "./access.mjs";
+import { attachDesktop } from "./mobile.mjs";
 import { replace } from "./security.mjs";
 import { endpoint, hash, identity, isKey, random } from "./tunnel.mjs";
 
@@ -226,6 +227,7 @@ const assets = new Map(
 export function adminServer({ digest, port, action, audit }) {
 	if (!isKey(digest)) throw new Error("Invalid admin digest");
 	const sessions = new Map();
+
 	const expected = Buffer.from(digest, "hex");
 	let attempts = 0,
 		windowStart = 0;
@@ -299,6 +301,7 @@ export function adminServer({ digest, port, action, audit }) {
 	);
 	server.maxConnections = 24;
 	server.setTimeout(10000, (s) => s.destroy());
+	attachDesktop(server, port);
 	return server;
 }
 

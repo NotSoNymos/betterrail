@@ -4,7 +4,7 @@ const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
 const state = (s) =>
 	s && {
 		...pick(s, ["execution", "runId", "queuedCount", "modelPaused", "loopPaused"]),
-		needsInput: s.needsInput ? { kind: s.needsInput.kind } : null,
+		needsInput: s.needsInput ? pick(s.needsInput, ["kind", "toolCallId"]) : null,
 	};
 const summary = (s) => ({
 	...pick(s, ["sessionId", "workspaceId", "title", "firstPrompt", "updatedAt"]),

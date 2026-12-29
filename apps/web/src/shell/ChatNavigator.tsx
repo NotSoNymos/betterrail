@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { useMutedMask } from "../lib";
 import { selectSessionState, selectWorkspaceById, useAppStore } from "../store";
+import { useDesktopTabs } from "./desktopTabs";
 import { type ChatCluster, ChatGroups, tones } from "./layout";
 
 const storageKey = "betterrail.chatGroups.v1";
@@ -83,6 +84,7 @@ export function ChatGroupProvider({
 }) {
 	const t = useT();
 	const [groups, setGroups] = useState(restore);
+	useDesktopTabs(groups, setGroups);
 	const [draft, setDraft] = useState<ChatCluster | null>(null);
 	useEffect(() => {
 		try {
