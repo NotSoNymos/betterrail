@@ -201,7 +201,7 @@ export function useDesktopTabs(
 			};
 			socket.onmessage = async (event) => {
 				const edit: Edit = JSON.parse(event.data);
-				try {
+				const apply = async () => {
 					if (edit.revision !== revision || !revision || last !== encode()) throw new Error();
 					const { workspaceId, op } = edit;
 					if (["open", "close", "before", "after", "blockBefore", "blockAfter"].includes(op)) {
@@ -227,10 +227,11 @@ export function useDesktopTabs(
 						ref.current = changed;
 						setGroups(changed);
 					}
-					send(edit.id);
-				} catch {
-					send(edit.id, false);
-				}
+				};
+				await apply().then(
+					() => send(edit.id),
+					() => send(edit.id, false),
+				);
 			};
 			socket.onclose = () => {
 				if (!stopped) {

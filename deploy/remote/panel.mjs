@@ -1,4 +1,3 @@
-import { attachDesktop } from "./mobile.mjs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { createServer } from "node:http";
@@ -6,6 +5,7 @@ import { join } from "node:path";
 import qr from "qrcode-generator";
 import { WebSocket } from "ws";
 import { grant } from "./access.mjs";
+import { attachDesktop } from "./mobile.mjs";
 import { replace } from "./security.mjs";
 import { endpoint, hash, identity, isKey, random } from "./tunnel.mjs";
 
@@ -301,7 +301,7 @@ export function adminServer({ digest, port, action, audit }) {
 	);
 	server.maxConnections = 24;
 	server.setTimeout(10000, (s) => s.destroy());
-	attachDesktop(server,port);
+	attachDesktop(server, port);
 	return server;
 }
 
