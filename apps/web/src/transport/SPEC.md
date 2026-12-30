@@ -315,3 +315,7 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   reverts to the generic timeout, with no test or type failing to say so. The two constants live in
   independently-shipped artifacts and are correct by agreement; deriving them from one another belongs in
   `contracts`. Raising a per-request `timeoutMs` is safe, lowering the default is not.
+
+## R9.8.6
+
+Apply cached startup activity before background verification. Merge intervening live pushes and ignore superseded connections.

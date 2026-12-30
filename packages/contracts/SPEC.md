@@ -1849,3 +1849,7 @@ Protocol 151 adds session.intercom for a workspace-bound attached chat and optio
 ## R9.8.5
 
 An optional sessionIds on session.list asks only for named workspace sessions (up to 2001). An empty selection means no rows. This subset has no openTodos and cannot establish absence outside the selection.
+
+## R9.8.6
+
+Optional desktop session.list startup selects placed IDs, a route target, live chats and an empty-layout fallback. archive requests omit todo decoration. Optional session.stateList modes cached and verify return live, attention and recent state only. The original methods without options retain full semantics.

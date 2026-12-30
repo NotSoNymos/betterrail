@@ -12,7 +12,6 @@ import {
 	selectAttentionCenterTab,
 	selectComposerFocusRequestStale,
 	selectCurrentRouteChatTarget,
-	selectWorkspaceSessionIds,
 	shouldAdvanceAcceptedNavigation,
 	toast,
 	useAppStore,
@@ -277,10 +276,11 @@ export function useWorkspaceChatCatalogReconciliation(
 						return sessionId ? [sessionId] : [];
 					})
 			: [];
+		const route = selectCurrentRouteChatTarget(stateAtRequest);
 		const baselineSessionIds = [
 			...new Set([
-				...selectWorkspaceSessionIds(stateAtRequest, workspaceId),
 				...baselinePlacedSessionIds,
+				...(route?.workspaceId === workspaceId ? [route.sessionId] : []),
 			]),
 		];
 		let current = true;
@@ -300,7 +300,12 @@ export function useWorkspaceChatCatalogReconciliation(
 			});
 		let autoOpen: AutoOpenAttempt | null = null;
 		void getTransport()
-			.request("session.list", { workspaceId })
+			.request(
+				"session.list",
+				baselineSessionIds.length > 2001
+					? { workspaceId }
+					: { workspaceId, desktop: "startup", sessionIds: baselineSessionIds },
+			)
 			.then(async (summaries) => {
 				if (!live()) return;
 				if (summaries.some((summary) => summary.workspaceId !== workspaceId)) {

@@ -160,6 +160,7 @@ export function supportsPlanSummaryGeneration(protocolVersion: number | null): b
 interface SessionStateHydration {
 	generation: number;
 	installed: boolean;
+	verifying?: boolean;
 	buffered: SessionStateRecord[];
 }
 
@@ -193,7 +194,7 @@ function hydrateSessionStates(connectionGeneration: number): void {
 	let retryDelay = 500;
 	const attempt = (): void => {
 		void getTransport()
-			.request("session.stateList", {})
+			.request("session.stateList", { indexed: hydration.verifying ? "verify" : "cached" })
 			.then((records) => {
 				const current = useAppStore.getState();
 				if (
@@ -211,6 +212,16 @@ function hydrateSessionStates(connectionGeneration: number): void {
 				}
 				hydration.installed = true;
 				hydration.buffered = [];
+				if (!hydration.verifying) {
+					hydration.verifying = true;
+					setTimeout(() => {
+						if (
+							sessionStateHydration === hydration &&
+							isConnectedGeneration(useAppStore.getState(), connectionGeneration)
+						)
+							attempt();
+					}, 250);
+				} else hydration.verifying = false;
 			})
 			.catch(() => {
 				const current = useAppStore.getState();
@@ -476,13 +487,18 @@ export function initTransport(): WsTransport {
 		const hydration = sessionStateHydration;
 		const current = useAppStore.getState();
 		if (hydration && hydration.generation !== current.connectionGeneration) return;
-		if (hydration && !hydration.installed && isConnectedGeneration(current, hydration.generation)) {
+		if (
+			hydration &&
+			(!hydration.installed || hydration.verifying) &&
+			isConnectedGeneration(current, hydration.generation)
+		) {
 			if (hydration.buffered.length >= SESSION_STATE_BUFFER_LIMIT) {
 				hydrateSessionStates(hydration.generation);
 				sessionStateHydration?.buffered.push(record);
 			} else {
 				hydration.buffered.push(record);
 			}
+			if (hydration.installed) applySessionStateRecord(record);
 			return;
 		}
 		applySessionStateRecord(record);

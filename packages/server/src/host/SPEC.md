@@ -1445,3 +1445,7 @@ session.intercom reads only attached sessions through the session resource guard
 ## R9.8.5
 
 session.list with sessionIds uses the selected read path and skips todo decoration. Omitting sessionIds still requests the complete list.
+
+## R9.8.6
+
+Desktop startup and archive requests use distinct read paths. Only selected tabs need todo counts. Full session.list and session.stateList remain compatible.
