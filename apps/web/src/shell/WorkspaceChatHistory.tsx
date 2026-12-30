@@ -44,14 +44,62 @@ export function WorkspaceChatHistory({
 	const chatActions = useChatActions();
 	const [open, setOpen] = useState(false);
 	const headingId = useId();
-	if (closed.length === 0) return null;
+	const generation = useAppStore((state) => state.connectionGeneration);
+	const [limit, setLimit] = useState(60);
+	const [loading, setLoading] = useState(false);
+	useEffect(() => {
+		if (!open) return;
+		let active = true;
+		setLimit(60);
+		setLoading(true);
+		const before = useAppStore.getState().closedChatsByWorkspace[workspaceId] ?? [];
+		void getTransport()
+			.request("session.list", { workspaceId, desktop: "archive" })
+			.then((rows) => {
+				const store = useAppStore.getState();
+				if (
+					!active ||
+					store.connectionGeneration !== generation ||
+					store.removedWorkspaceIds[workspaceId]
+				)
+					return;
+				if (rows.some((row) => row.workspaceId !== workspaceId))
+					throw new Error("Unexpected workspace");
+				const stillClosed = new Set(
+					(store.closedChatsByWorkspace[workspaceId] ?? []).map((c) => c.sessionId),
+				);
+				store.reconcileWorkspaceSessions(
+					workspaceId,
+					before.filter((c) => stillClosed.has(c.sessionId)).map((c) => c.sessionId),
+					rows.map((r) => r.sessionId),
+				);
+				store.noteClosedChats(
+					workspaceId,
+					rows.map((r) => ({
+						sessionId: r.sessionId,
+						title: r.title,
+						closedAt: r.updatedAt,
+						...(r.firstPrompt ? { firstPrompt: r.firstPrompt } : {}),
+					})),
+				);
+			})
+			.catch((error: unknown) => {
+				if (active) toast.error(errorText(error), t("workbench.chat.loadWorkspaceFailed"));
+			})
+			.finally(() => {
+				if (active) setLoading(false);
+			});
+		return () => {
+			active = false;
+		};
+	}, [open, workspaceId, generation, t]);
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
 				<IconButton
 					variant="ghost"
 					size="m"
-					icon={chatStarting ? StartingIcon : History}
+					icon={chatStarting || (open && loading) ? StartingIcon : History}
 					label={t("shell.chatHistory.reopen")}
 					tooltip={t("shell.chatHistory.view")}
 					wrapTrigger
@@ -62,6 +110,10 @@ export function WorkspaceChatHistory({
 			<PopoverContent
 				align="end"
 				data-testid="chat-history-popover"
+				onScroll={(event) => {
+					const el = event.currentTarget;
+					if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) setLimit((n) => n + 60);
+				}}
 				aria-labelledby={headingId}
 				onEscapeKeyDown={(event) => {
 					if (
@@ -71,7 +123,7 @@ export function WorkspaceChatHistory({
 						event.preventDefault();
 					}
 				}}
-				className="max-h-[min(60vh,var(--radix-popover-content-available-height))] min-w-192 max-w-[min(26rem,var(--radix-popover-content-available-width))] p-4"
+				className="overflow-y-auto max-h-[min(60vh,var(--radix-popover-content-available-height))] min-w-192 max-w-[min(26rem,var(--radix-popover-content-available-width))] p-4"
 			>
 				<div
 					id={headingId}
@@ -79,7 +131,8 @@ export function WorkspaceChatHistory({
 				>
 					{t("shell.chatHistory.recentlyClosed")}
 				</div>
-				{closed.map((chat) => (
+				{loading && <StartingIcon aria-hidden="true" />}
+				{closed.slice(0, limit).map((chat) => (
 					<ClosedChatRow
 						key={chat.sessionId}
 						chat={chat}

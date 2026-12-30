@@ -2400,3 +2400,7 @@ Only consecutive `todo_list` calls with identical arguments, results and error s
 ## R9.8.5
 
 Selected reads use direct live lookup, previously observed transcript paths or Pi UUIDv7 timestamps. A cold legacy miss indexes filenames at most once per selected request. Only matching regular files with verified session id and cwd are hydrated. Complete listings, receipt initialization and destructive operations retain their original semantics.
+
+## R9.8.6
+
+A disposable private SQLite index stores compact disk snapshots per cwd and path. Validate nanosecond stamps, file identity and ownership before use. Background verification yields in batches and reopens only changed journals. Lifecycle and receipt files stay authoritative. Never use the index to authorize deletion.

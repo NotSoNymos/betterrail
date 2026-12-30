@@ -1498,10 +1498,13 @@ export interface WsMethodMap {
 		result: Ack;
 	};
 	"session.list": {
-		params: { workspaceId: string; sessionIds?: string[] };
+		params: { workspaceId: string; sessionIds?: string[]; desktop?: "startup" | "archive" };
 		result: SessionSummary[];
 	};
-	"session.stateList": { params: Record<string, never>; result: SessionStateRecord[] };
+	"session.stateList": {
+		params: { indexed?: "cached" | "verify" | "search" };
+		result: SessionStateRecord[];
+	};
 	"session.acknowledgeCompletion": {
 		params: { sessionId: string; completionId: string };
 		result: { acknowledged: boolean; record: SessionStateRecord };

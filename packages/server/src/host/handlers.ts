@@ -33,6 +33,8 @@ import {
 	clearQueueSession,
 	compactSession,
 	deleteSession,
+	desktopSessionStates,
+	desktopSessions,
 	disableAnthropicExtraUsageWarning,
 	disableSessionServerFallback,
 	ensureSessionAttached,
@@ -1642,8 +1644,13 @@ const handlers: WsHandlers = {
 			throw new Error(`Unknown workspace: ${workspaceId}`);
 		}
 		const cwd = getWorkspace(workspaceId).worktreePath;
-		if (params.sessionIds !== undefined) return listSessions(workspaceId, cwd, params.sessionIds);
-		const summaries = await listSessions(workspaceId, cwd);
+		if (params.desktop === "archive") return desktopSessions(workspaceId, cwd, [], true);
+		if (!params.desktop && params.sessionIds !== undefined)
+			return listSessions(workspaceId, cwd, params.sessionIds);
+		const summaries =
+			params.desktop === "startup"
+				? await desktopSessions(workspaceId, cwd, params.sessionIds ?? [], false)
+				: await listSessions(workspaceId, cwd);
 		return summaries.map((summary) => {
 			try {
 				return {
@@ -1656,7 +1663,16 @@ const handlers: WsHandlers = {
 		});
 	},
 	"session.stateList": async (_params, ctx) => {
-		const records = await sharedSessionStateList();
+		const records = _params.indexed
+			? await desktopSessionStates(
+					listAllWorkspaceRecords().map(({ id, projectId, worktreePath }) => ({
+						id,
+						projectId,
+						cwd: worktreePath,
+					})),
+					_params.indexed,
+				)
+			: await sharedSessionStateList();
 		return seesChats(ctx.protocolVersion)
 			? records
 			: records.filter((record) => !isChatWorkspaceId(record.workspaceId));

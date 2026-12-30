@@ -56,7 +56,12 @@ import {
 	useAppStore,
 	workspaceName,
 } from "../store";
-import { errorText, supportsPullRequestReview, supportsTextSearch } from "../transport";
+import {
+	errorText,
+	getTransport,
+	supportsPullRequestReview,
+	supportsTextSearch,
+} from "../transport";
 import {
 	focusCenterGroup,
 	focusChatComposer,
@@ -136,7 +141,41 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const projects = useAppStore((s) => s.projects);
 	const workspaces = useAppStore((s) => s.workspaces);
-	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
+	const currentStates = useAppStore((s) => s.sessionStateByWorkspace);
+	const generation = useAppStore((s) => s.connectionGeneration);
+	const deleted = useAppStore((s) => s.deletedSessionsByWorkspace);
+	const [catalog, setCatalog] = useState<typeof currentStates>({});
+	useEffect(() => {
+		let active = true;
+		setCatalog({});
+		if (status !== "connected") return;
+		void getTransport()
+			.request("session.stateList", { indexed: "search" })
+			.then((records) => {
+				if (!active || useAppStore.getState().connectionGeneration !== generation) return;
+				const grouped: typeof currentStates = {};
+				for (const r of records) {
+					grouped[r.workspaceId] ??= {};
+					grouped[r.workspaceId][r.sessionId] = r;
+				}
+				setCatalog(grouped);
+			})
+			.catch((error: unknown) => {
+				if (active) toast.error(errorText(error), t("workbench.chat.loadWorkspaceFailed"));
+			});
+		return () => {
+			active = false;
+		};
+	}, [generation, status, t]);
+	const sessionStateByWorkspace = useMemo(() => {
+		const combined = { ...currentStates };
+		for (const [id, rows] of Object.entries(catalog)) {
+			const merged = { ...rows, ...currentStates[id] };
+			for (const key of Object.keys(deleted[id] ?? {})) delete merged[key];
+			combined[id] = merged;
+		}
+		return combined;
+	}, [currentStates, catalog, deleted]);
 	const layoutDocumentsByWorkspace = useAppStore((s) => s.layoutDocumentsByWorkspace);
 	const closedChatsByWorkspace = useAppStore((s) => s.closedChatsByWorkspace);
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);

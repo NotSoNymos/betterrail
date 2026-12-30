@@ -158,6 +158,7 @@ import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
 import { resourceInterruptionExtension } from "./resourceInterruptions";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
+import { SessionIndex } from "./sessionIndex";
 import { restorePause, setPaused, waitForResume } from "./sessionPause";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries, liveStateEntries } from "./sessionState";
@@ -362,6 +363,7 @@ let sessionMetadataRoot: string | null = null;
 let sessionLifecycle: SessionLifecycle | null = null;
 let sessionReceipts: SessionReceipts | null | undefined;
 const diskSessionCache = new DiskSessionCache();
+let sessionIndex: SessionIndex | undefined;
 const pathHints = new Map<string, Map<string, string>>();
 
 function loadedSessionMetadata<T>(load: SessionMetadataLoad<T>): T | null {
@@ -380,6 +382,8 @@ function ensureSessionMetadata(): void {
 	if (sessionMetadataRoot === root && sessionLifecycle) return;
 	diskSessionCache.clear();
 	pathHints.clear();
+	sessionIndex?.close();
+	sessionIndex = undefined;
 	const loadedLifecycle = loadedSessionMetadata(loadSessionLifecycle());
 	const loadedReceipts = loadedSessionMetadata(loadSessionReceipts());
 	sessionMetadataRoot = root;
@@ -2071,20 +2075,25 @@ async function scanSessionFiles(
 		throw new Error(`Session directory is unreadable: ${dir}`, { cause: error });
 	}
 	const scanned: ScannedSessionFile[] = [];
-	for (const name of names) {
-		if (!name.endsWith(".jsonl")) continue;
+	async function inspect(name: string): Promise<ScannedSessionFile | undefined> {
+		if (!name.endsWith(".jsonl")) return;
 		const path = join(dir, name);
-		if (excludedPaths.has(resolve(path))) continue;
+		if (excludedPaths.has(resolve(path))) return;
 		try {
 			const identity = await readSessionFileIdentity(path);
-			if (identity) scanned.push({ path, ok: true, identity });
+			return identity ? { path, ok: true, identity } : undefined;
 		} catch (error) {
-			scanned.push({
+			return {
 				path,
 				ok: false,
 				error: error instanceof Error ? error : new Error(String(error)),
-			});
+			};
 		}
+	}
+	// Bound file descriptors during first receipt migration and preserve directory order.
+	for (let offset = 0; offset < names.length; offset += 16) {
+		const chunk = await Promise.all(names.slice(offset, offset + 16).map(inspect));
+		for (const item of chunk) if (item) scanned.push(item);
 	}
 	return scanned;
 }
@@ -2183,7 +2192,7 @@ async function selectedRefs(cwd: string, ids: string[]): Promise<TranscriptRef[]
 	let names: Map<string, string[]> | undefined;
 	for (const id of ids) {
 		const candidates = new Set<string>();
-		const hint = pathHints.get(dir)?.get(id);
+		const hint = pathHints.get(dir)?.get(id) ?? sessionIndex?.path(dir, cwd, id);
 		if (hint) candidates.add(hint);
 		if (/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id)) {
 			const ms = Number.parseInt(id.slice(0, 13).replace("-", ""), 16);
@@ -2293,6 +2302,102 @@ export function listSessions(
 	sessionIds?: string[],
 ): Promise<SessionSummary[]> {
 	return listSessionsInternal(workspaceId, cwd, sessionIds);
+}
+
+function index() {
+	ensureSessionMetadata();
+	sessionIndex ??= new SessionIndex(dataDir());
+	return sessionIndex;
+}
+
+async function indexedRows(cwd: string, verify: boolean, all: boolean) {
+	const catalog = index(),
+		dir = defaultSessionDirectory(cwd);
+	if (verify)
+		await catalog.refresh(
+			dir,
+			cwd,
+			async (path) => {
+				const header = await readSessionFileIdentity(path);
+				if (!header || header.cwd !== cwd) return;
+				return { id: header.id, snapshot: readDiskSnapshot(path) };
+			},
+			(id, snapshot) => {
+				const state = stateFromDisk(id, snapshot);
+				return state.completionUnread || state.needsInput !== null;
+			},
+		);
+	if (catalog !== sessionIndex) throw new Error("Session index closed");
+	return catalog.rows(dir, cwd, all);
+}
+
+export async function desktopSessionStates(
+	workspaces: SessionStateWorkspace[],
+	mode: "cached" | "verify" | "search",
+) {
+	const records: SessionStateRecord[] = [];
+	try {
+		for (const workspace of workspaces) {
+			const rows = await indexedRows(workspace.cwd, mode !== "cached", mode === "search");
+			for (const { id, snapshot } of rows) {
+				if (!sessions.has(id) && sessionCanAttach(id, workspace.id))
+					records.push(diskStateRecord(id, workspace, snapshot));
+			}
+		}
+	} catch (error) {
+		log.warn("Session index unavailable, using authoritative session list", error);
+		return listSessionStates(workspaces);
+	}
+	const byId = new Map(workspaces.map((w) => [w.id, w]));
+	const disk = records.filter(
+		(r) => !sessions.has(r.sessionId) && sessionCanAttach(r.sessionId, r.workspaceId),
+	);
+	for (const [id, entry] of sessions) {
+		const w = byId.get(entry.workspaceId);
+		if (w && !isSessionDeleted(id, w.id))
+			disk.push({ ...stateRecordForEntry(entry), projectId: w.projectId });
+	}
+	return disk;
+}
+
+export async function desktopSessions(
+	workspaceId: string,
+	cwd: string,
+	ids: string[],
+	archive: boolean,
+) {
+	const selected = await listSessions(workspaceId, cwd, ids);
+	const seen = new Set(selected.map((s) => s.sessionId));
+	for (const [id, entry] of sessions) {
+		if (entry.workspaceId === workspaceId && !seen.has(id) && !isSessionDeleted(id, workspaceId))
+			selected.push(summaryOf(id, entry));
+	}
+	if (!archive && selected.length) return selected;
+	try {
+		let rows = await indexedRows(cwd, archive, archive);
+		if (!archive && !rows.length) rows = await indexedRows(cwd, true, false);
+		for (const { id, snapshot } of rows) {
+			if (sessions.has(id) || !sessionCanAttach(id, workspaceId)) continue;
+			selected.push({
+				sessionId: id,
+				workspaceId,
+				title: snapshot.title,
+				...(snapshot.firstPrompt ? { firstPrompt: snapshot.firstPrompt } : {}),
+				model: null,
+				thinkingLevel: "medium",
+				isStreaming: false,
+				messageCount: snapshot.messageCount,
+				updatedAt: snapshot.updatedAt,
+				live: false,
+				state: stateFromDisk(id, snapshot),
+			});
+			if (!archive) break;
+		}
+		return selected;
+	} catch (error) {
+		log.warn("Falling back to workspace session list", error);
+		return listSessions(workspaceId, cwd);
+	}
 }
 
 export interface SessionStateWorkspace {
@@ -2418,6 +2523,15 @@ export async function markWorkspaceUnread(
 		};
 		saveSessionReceipts(nextReceipts);
 		sessionReceipts = nextReceipts;
+		try {
+			index().markAttention(
+				defaultSessionDirectory(workspace.cwd),
+				workspace.cwd,
+				source.record.sessionId,
+			);
+		} catch (error) {
+			log.warn("Could not index unread session", error);
+		}
 		return source.publish();
 	}
 	return null;
@@ -2663,9 +2777,8 @@ async function openDiskSession(
 		!sessionCanAttach(sessionId, workspaceId)
 	)
 		throw new Error(`Unknown session: ${sessionId}`);
-	const hint = pathHints.get(defaultSessionDirectory(cwd))?.get(sessionId);
 	const info =
-		(hint && (await verifiedRef(cwd, sessionId, hint))) ||
+		(await selectedRefs(cwd, [sessionId]))[0] ??
 		(await listSessionInfosStrict(cwd)).find(
 			(candidate) => candidate.id === sessionId && candidate.cwd === cwd,
 		);
@@ -4345,6 +4458,8 @@ export function removeSession(sessionId: string): Promise<void> {
 export function disposeAllSessions(): void {
 	diskSessionCache.clear();
 	pathHints.clear();
+	sessionIndex?.close();
+	sessionIndex = undefined;
 	sessionLifecycleGeneration++;
 	workspaceLifecycleGenerations.clear();
 	closingWorkspaces.clear();

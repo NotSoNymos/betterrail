@@ -846,3 +846,7 @@ The chat navigator lists open chats across loaded workspaces. Group colors, name
 BetterRail tab sync projects chat placements and cluster metadata to the loopback Remote Host.
 The browser owns the layout and applies revision-checked chat edits with the layout model.
 No document contents, terminal actions or arbitrary store mutations cross this boundary.
+
+## R9.8.6
+
+Fetch the archive on history or palette intent. History mounts a small first page then extends while scrolling.
