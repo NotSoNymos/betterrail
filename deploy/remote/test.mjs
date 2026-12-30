@@ -122,7 +122,7 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 	await once(engine,"listening");
 	const scope = {workspaceId:"w",sessionId:"s"};
 	let peer, delayed;
-	const calls = [];
+	const calls = [], selections = [];
 	const messages = [{role:"user",content:"first"}];
 	const results = {
 		"project.list":[{id:"p"},{id:"blocked"}],
@@ -140,6 +140,7 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 			if (method === "workspace.list") assert.equal(params.includeDiffStats,false);
 			if (!method) return;
 			calls.push(method);
+			if (method === "session.list") selections.push(params.sessionIds);
 			const reply = () => ws.send(JSON.stringify({id,ok:true,result:results[method]}));
 			if (id && method === "session.getMessages" && delayed === true) delayed = reply;
 			else reply();
@@ -264,17 +265,19 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 	const compact=(await next()).result;
 	assert.deepEqual(compact.rows.map(r=>r.sessionId),["s"]);
 	assert.equal(calls.length-beforeSwitch,3);
+	assert.deepEqual(selections.at(-1),["s"]);
 	send("m32","mobile.start",{reuse:true,openOnly:true,active:scope});
 	assert.deepEqual((await next()).result.rows,compact.rows);
 	assert.equal(calls.length-beforeSwitch,5);
 	send("m33","mobile.start",{reuse:true});
 	const full=(await next()).result;
 	assert.equal(full.rows.length,2001);
-	assert.equal(calls.length-beforeSwitch,7);
+	assert.equal(calls.length-beforeSwitch,8);
+	assert.equal(selections.at(-1),undefined);
 	assert.ok(JSON.stringify(full).length > JSON.stringify(compact).length * 100);
 	send("m34","mobile.start",{openOnly:true});
 	assert.deepEqual((await next()).result.rows,[]);
-	assert.equal(calls.length-beforeSwitch,9);
+	assert.equal(calls.length-beforeSwitch,10);
 	const count=calls.length;
 	event({type:"message_end"});
 	await new Promise(resolve=>setTimeout(resolve,220));
@@ -315,4 +318,19 @@ test("only open workspaces and the selected chat within this project are indexed
 	const tabs = [{workspaceId:"ws2"},{workspaceId:"ws2"},{workspaceId:"other"}];
 	assert.deepEqual(selectedSpaces(spaces,tabs,{workspaceId:"ws4"}),[spaces[2],spaces[4]]);
 	assert.deepEqual(selectedSpaces(spaces,[]),[]);
+});
+
+test("selected replies only authorize verified matches and invalidate missing requested IDs", () => {
+	const a=access({role:"viewer",scope:"p"});
+	a.filter("project.list",{},[{id:"p"}]);
+	a.filter("workspace.list",{projectId:"p"},[{id:"w",projectId:"p"}]);
+	const row=sessionId=>({workspaceId:"w",sessionId});
+	const params={workspaceId:"w",sessionIds:["s","x"]};
+	assert.deepEqual(a.request("session.list",params),{workspaceId:"w"});
+	a.filter("session.list",{workspaceId:"w"},[row("old"),row("s")]);
+	const rows=a.filter("session.list",params,[row("s"),row("closed"),{...row("x"),workspaceId:"other"}]);
+	assert.deepEqual(rows.map(r=>r.sessionId),["s"]);
+	a.filter("session.list",params,[]);
+	assert.ok(a.request("session.getMessages",row("old")));
+	for (const id of ["s","x","closed"]) assert.equal(a.request("session.getMessages",row(id)),undefined);
 });

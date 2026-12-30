@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
@@ -362,6 +362,7 @@ let sessionMetadataRoot: string | null = null;
 let sessionLifecycle: SessionLifecycle | null = null;
 let sessionReceipts: SessionReceipts | null | undefined;
 const diskSessionCache = new DiskSessionCache();
+const pathHints = new Map<string, Map<string, string>>();
 
 function loadedSessionMetadata<T>(load: SessionMetadataLoad<T>): T | null {
 	if (load.kind === "loaded") return load.value;
@@ -378,6 +379,7 @@ function ensureSessionMetadata(): void {
 	const root = dataDir();
 	if (sessionMetadataRoot === root && sessionLifecycle) return;
 	diskSessionCache.clear();
+	pathHints.clear();
 	const loadedLifecycle = loadedSessionMetadata(loadSessionLifecycle());
 	const loadedReceipts = loadedSessionMetadata(loadSessionReceipts());
 	sessionMetadataRoot = root;
@@ -1714,6 +1716,8 @@ async function registerSession(
 	prepared.entry.unavailableModel = unavailableModel;
 	prepared.entry.registered = true;
 	sessions.set(session.sessionId, prepared.entry);
+	const file = session.sessionManager.getSessionFile();
+	if (file) rememberTranscript(session.sessionManager.getCwd(), session.sessionId, file);
 	if (preparingEntries.get(session.sessionId) === prepared.entry)
 		preparingEntries.delete(session.sessionId);
 	applySubagentTools(prepared.entry);
@@ -2119,6 +2123,7 @@ async function transcriptRefs(
 	for (const file of await scanSessionFiles(cwd, excludedPaths)) {
 		if (!file.ok) throw file.error;
 		refs.push({ ...file.identity, path: file.path });
+		if (file.identity.cwd === cwd) rememberTranscript(cwd, file.identity.id, file.path);
 	}
 	diskSessionCache.retainDirectory(
 		defaultSessionDirectory(cwd),
@@ -2143,18 +2148,120 @@ function diskListStats(entries: readonly SessionEntry[], fallback: number) {
 	return { messageCount, updatedAt: latest || fallback };
 }
 
-async function listSessionsInternal(workspaceId: string, cwd: string): Promise<SessionSummary[]> {
+function rememberTranscript(cwd: string, id: string, path: string) {
+	const dir = defaultSessionDirectory(cwd);
+	if (resolve(path, "..") !== dir || !path.endsWith(".jsonl")) return;
+	const hints = pathHints.get(dir) ?? new Map<string, string>();
+	if (!pathHints.has(dir)) {
+		if (pathHints.size >= 128) {
+			const oldest = pathHints.keys().next().value;
+			if (oldest) pathHints.delete(oldest);
+		}
+		pathHints.set(dir, hints);
+	}
+	hints.set(id, path);
+}
+
+async function verifiedRef(
+	cwd: string,
+	id: string,
+	path: string,
+): Promise<TranscriptRef | undefined> {
+	try {
+		if (!(await lstat(path)).isFile()) return;
+		const header = await readSessionFileIdentity(path);
+		if (header?.id === id && header.cwd === cwd) return { ...header, path };
+	} catch (error) {
+		if (!hasErrorCode(error, "ENOENT")) throw error;
+	}
+	return;
+}
+
+async function selectedRefs(cwd: string, ids: string[]): Promise<TranscriptRef[]> {
+	const dir = defaultSessionDirectory(cwd);
+	const refs: TranscriptRef[] = [];
+	let names: Map<string, string[]> | undefined;
+	for (const id of ids) {
+		const candidates = new Set<string>();
+		const hint = pathHints.get(dir)?.get(id);
+		if (hint) candidates.add(hint);
+		if (/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id)) {
+			const ms = Number.parseInt(id.slice(0, 13).replace("-", ""), 16);
+			if (ms <= 8640000000000000) {
+				for (const offset of [0, 1]) {
+					const at = new Date(ms + offset).toISOString().replace(/[:.]/g, "-");
+					candidates.add(join(dir, at + "_" + id + ".jsonl"));
+				}
+			}
+		}
+		let ref: TranscriptRef | undefined;
+		for (const path of candidates) {
+			ref = await verifiedRef(cwd, id, path);
+			if (ref) break;
+		}
+		if (!ref) {
+			if (!names) {
+				names = new Map();
+				let files: string[];
+				try {
+					files = await readdir(dir);
+				} catch (error) {
+					if (hasErrorCode(error, "ENOENT")) return refs;
+					throw error;
+				}
+				for (const name of files) {
+					if (!name.endsWith(".jsonl")) continue;
+					const key = name.slice(name.indexOf("_") + 1, -6);
+					const paths = names.get(key) ?? [];
+					paths.push(join(dir, name));
+					names.set(key, paths);
+				}
+			}
+			for (const path of names.get(id) ?? []) {
+				if (candidates.has(path)) continue;
+				ref = await verifiedRef(cwd, id, path);
+				if (ref) break;
+			}
+		}
+		if (ref) {
+			rememberTranscript(cwd, id, ref.path);
+			refs.push(ref);
+		}
+	}
+	return refs;
+}
+
+async function listSessionsInternal(
+	workspaceId: string,
+	cwd: string,
+	ids?: string[],
+): Promise<SessionSummary[]> {
+	if (
+		ids !== undefined &&
+		(!Array.isArray(ids) ||
+			ids.length > 2001 ||
+			ids.some((id) => typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)))
+	)
+		throw new Error("Invalid session selection");
+	const wanted = ids && [...new Set(ids)];
 	const live: SessionSummary[] = [];
 	const liveIds = new Set<string>();
 	const liveFiles = new Set<string>();
-	for (const [sessionId, entry] of sessions) {
-		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
+	const entries = wanted ? wanted.map((id) => [id, sessions.get(id)] as const) : sessions;
+	for (const [sessionId, entry] of entries) {
+		if (!entry || entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId))
+			continue;
 		const sessionFile = entry.session.sessionManager.getSessionFile();
 		if (sessionFile) liveFiles.add(resolve(sessionFile));
 		live.push(summaryOf(sessionId, entry));
 		liveIds.add(sessionId);
 	}
-	const infos = await transcriptRefs(cwd, liveFiles);
+	const infos = wanted
+		? await selectedRefs(
+				cwd,
+				wanted.filter((id) => !sessions.has(id) && sessionCanAttach(id, workspaceId)),
+			)
+		: await transcriptRefs(cwd, liveFiles);
 	const disk: SessionSummary[] = infos
 		.filter(
 			(info) =>
@@ -2180,8 +2287,12 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 	return [...live, ...disk];
 }
 
-export function listSessions(workspaceId: string, cwd: string): Promise<SessionSummary[]> {
-	return listSessionsInternal(workspaceId, cwd);
+export function listSessions(
+	workspaceId: string,
+	cwd: string,
+	sessionIds?: string[],
+): Promise<SessionSummary[]> {
+	return listSessionsInternal(workspaceId, cwd, sessionIds);
 }
 
 export interface SessionStateWorkspace {
@@ -2552,9 +2663,12 @@ async function openDiskSession(
 		!sessionCanAttach(sessionId, workspaceId)
 	)
 		throw new Error(`Unknown session: ${sessionId}`);
-	const info = (await listSessionInfosStrict(cwd)).find(
-		(candidate) => candidate.id === sessionId && candidate.cwd === cwd,
-	);
+	const hint = pathHints.get(defaultSessionDirectory(cwd))?.get(sessionId);
+	const info =
+		(hint && (await verifiedRef(cwd, sessionId, hint))) ||
+		(await listSessionInfosStrict(cwd)).find(
+			(candidate) => candidate.id === sessionId && candidate.cwd === cwd,
+		);
 	if (!info) throw new Error(`Unknown session: ${sessionId}`);
 	if (sessions.has(sessionId)) return;
 	const generation = await getPiRuntimeGeneration();
@@ -4230,6 +4344,7 @@ export function removeSession(sessionId: string): Promise<void> {
 
 export function disposeAllSessions(): void {
 	diskSessionCache.clear();
+	pathHints.clear();
 	sessionLifecycleGeneration++;
 	workspaceLifecycleGenerations.clear();
 	closingWorkspaces.clear();

@@ -408,8 +408,11 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		if (!desktopTabs || socket.destroyed) return;
 		const tabs = desktopTabs.filter((tab) => auth.request("session.getMessages", tab));
 		const data = { tabs, revision: revision ?? "" };
-		if (tabsOnly && currentProject && desktopTabs.some(t =>
-			auth.project(t.workspaceId) === currentProject && !directory.has(t.workspaceId)))
+		if (tabsOnly && currentProject && desktopTabs.some(t => {
+			const entry = directory.get(t.workspaceId);
+			return auth.project(t.workspaceId) === currentProject &&
+				(!entry || (!entry.complete && !entry.requested.has(t.sessionId)));
+		}))
 			data.unlisted = true;
 		const encoded = JSON.stringify(data);
 		if (lastLayout === encoded) return;
@@ -424,6 +427,7 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		if (!params || pending.size >= 96 || socket.destroyed || ws.readyState !== WebSocket.OPEN)
 			return Promise.reject(new Error("Unavailable"));
 		if (method === "workspace.list") params.includeDiffStats = false;
+		if (method === "session.list" && Array.isArray(raw.sessionIds)) params.sessionIds = raw.sessionIds;
 		const id = "local-" + randomUUID();
 		return new Promise((resolve, reject) => {
 			const timeout = setTimeout(() => {
@@ -460,17 +464,25 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 			const active = validId(raw.active?.sessionId) && validId(raw.active?.workspaceId)
 				? raw.active : undefined;
 			const needed = onlyOpen ? selectedSpaces(spaces,desktopTabs ?? [],active) : spaces;
+			const selections = new Map();
+			if (onlyOpen) for (const ref of [...(desktopTabs ?? []), active]) {
+				if (!ref) continue;
+				if (!selections.has(ref.workspaceId)) selections.set(ref.workspaceId, new Set());
+				selections.get(ref.workspaceId).add(ref.sessionId);
+			}
 			let next = 0;
 			const loaded = new Map();
 			await Promise.all(Array.from({length:Math.min(6,needed.length)}, async () => {
 				while (next < needed.length && !queuedStart) {
 					const workspaceId = needed[next++].id;
 					const cached = directory.get(workspaceId);
-					if (raw.reuse === true && cached && cached.project === project.id) {
+					const sessionIds = onlyOpen ? [...(selections.get(workspaceId) ?? [])] : undefined;
+					if (raw.reuse === true && cached && cached.project === project.id &&
+						(cached.complete || sessionIds?.every(id => cached.rows.has(id)))) {
 						loaded.set(workspaceId,cached.rows);
 						continue;
 					}
-					const list = await local("session.list", {workspaceId});
+					const list = await local("session.list", {workspaceId,sessionIds});
 					const rows = new Map();
 					for (const row of list) {
 						const title = String(row.title || row.firstPrompt || "").slice(0,160);
@@ -478,7 +490,7 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 					}
 					loaded.set(workspaceId,rows);
 					directory.delete(workspaceId);
-					directory.set(workspaceId,{project:project.id,rows});
+					directory.set(workspaceId,{project:project.id,rows,complete:!onlyOpen,requested:selections.get(workspaceId) ?? new Set()});
 					while (directory.size > 64) directory.delete(directory.keys().next().value);
 				}
 			}));

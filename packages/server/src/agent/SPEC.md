@@ -2396,3 +2396,7 @@ hold. No Codex admission slot is acquired by a request waiting on this hold.
 ## BetterRail R8
 
 Only consecutive `todo_list` calls with identical arguments, results and error status count. Each session stores one fingerprint and a counter. User input, interactive MCP approvals and every other tool result reset the counter. Warn at three, shorten successful results from four and use the ordinary model hold at seven. Intercom reads only the attached session’s current branch and projects a bounded set of sent and received message fields.
+
+## R9.8.5
+
+Selected reads use direct live lookup, previously observed transcript paths or Pi UUIDv7 timestamps. A cold legacy miss indexes filenames at most once per selected request. Only matching regular files with verified session id and cwd are hydrated. Complete listings, receipt initialization and destructive operations retain their original semantics.
