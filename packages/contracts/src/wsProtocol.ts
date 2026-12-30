@@ -1497,7 +1497,10 @@ export interface WsMethodMap {
 		params: { sessionId: string; toolCallId: string; result: unknown };
 		result: Ack;
 	};
-	"session.list": { params: { workspaceId: string }; result: SessionSummary[] };
+	"session.list": {
+		params: { workspaceId: string; sessionIds?: string[] };
+		result: SessionSummary[];
+	};
 	"session.stateList": { params: Record<string, never>; result: SessionStateRecord[] };
 	"session.acknowledgeCompletion": {
 		params: { sessionId: string; completionId: string };

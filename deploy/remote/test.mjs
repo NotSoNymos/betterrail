@@ -102,7 +102,7 @@ test("Intercom includes only conversation fields and reply metadata", () => {
 import net from "node:net";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
-import { serveMobile, visibleMessages, pageDelta, historyDelta } from "./mobile.mjs";
+import { serveMobile, visibleMessages, pageDelta, historyDelta, selectedSpaces } from "./mobile.mjs";
 
 test("Intercom filtering preserves normal text and unrelated custom messages", () => {
 	const plain = {role:"user", content:"intercom_message"};
@@ -122,7 +122,7 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 	await once(engine,"listening");
 	const scope = {workspaceId:"w",sessionId:"s"};
 	let peer, delayed;
-	const calls = [];
+	const calls = [], selections = [];
 	const messages = [{role:"user",content:"first"}];
 	const results = {
 		"project.list":[{id:"p"},{id:"blocked"}],
@@ -136,9 +136,11 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 		peer = ws;
 		ws.send(JSON.stringify({channel:"server.welcome",data:{protocolVersion:151}}));
 		ws.on("message",raw => {
-			const {method,id} = JSON.parse(raw);
+			const {method,id,params} = JSON.parse(raw);
+			if (method === "workspace.list") assert.equal(params.includeDiffStats,false);
 			if (!method) return;
 			calls.push(method);
+			if (method === "session.list") selections.push(params.sessionIds);
 			const reply = () => ws.send(JSON.stringify({id,ok:true,result:results[method]}));
 			if (id && method === "session.getMessages" && delayed === true) delayed = reply;
 			else reply();
@@ -256,6 +258,26 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 	assert.equal(steps[22].content,"private 722");
 	send("m30","mobile.leave");
 	assert.equal((await next()).ok,true);
+	const beforeSwitch=calls.length;
+	results["session.list"].push(...Array.from({length:2000},(_,i)=>({...scope,sessionId:"old"+i,title:"closed"})));
+	send("m31","mobile.start",{early:true,openOnly:true,active:scope});
+	assert.equal((await next()).channel,"mobile.projects");
+	const compact=(await next()).result;
+	assert.deepEqual(compact.rows.map(r=>r.sessionId),["s"]);
+	assert.equal(calls.length-beforeSwitch,3);
+	assert.deepEqual(selections.at(-1),["s"]);
+	send("m32","mobile.start",{reuse:true,openOnly:true,active:scope});
+	assert.deepEqual((await next()).result.rows,compact.rows);
+	assert.equal(calls.length-beforeSwitch,5);
+	send("m33","mobile.start",{reuse:true});
+	const full=(await next()).result;
+	assert.equal(full.rows.length,2001);
+	assert.equal(calls.length-beforeSwitch,8);
+	assert.equal(selections.at(-1),undefined);
+	assert.ok(JSON.stringify(full).length > JSON.stringify(compact).length * 100);
+	send("m34","mobile.start",{openOnly:true});
+	assert.deepEqual((await next()).result.rows,[]);
+	assert.equal(calls.length-beforeSwitch,10);
 	const count=calls.length;
 	event({type:"message_end"});
 	await new Promise(resolve=>setTimeout(resolve,220));
@@ -270,4 +292,45 @@ test("page budgets keep long messages whole and rewind resets the cursor", () =>
 	assert.equal(result.messages[0].content.length,48000);
 	w.before={messages:rows};
 	assert.deepEqual(historyDelta(w,{messages:[]}),{messages:[],first:0,keep:0});
+});
+
+test("verified resume retains older pages and sends only the changed tail", () => {
+	const rows = Array.from({length:1200},(_,n)=>({role:"user",content:String(n)}));
+	const first = historyDelta({stamped:true},{messages:rows});
+	const resume = {stamp:first.stamp,first:350,end:rows.length};
+	const same = historyDelta({resume,stamped:true},{messages:rows});
+	assert.equal(same.keep,850);
+	assert.deepEqual(same.messages,[]);
+	const last = {role:"assistant",content:"done"};
+	const added = historyDelta({resume,stamped:true},{messages:[...rows,last]});
+	assert.deepEqual(added.messages,[last]);
+	assert.equal(added.first,350);
+	assert.notEqual(added.stamp,first.stamp);
+	rows[420].content = "replaced";
+	const reset = historyDelta({resume,stamped:true},{messages:rows});
+	assert.equal(reset.keep,0);
+	assert.equal(reset.messages.length,500);
+	assert.equal(reset.first,700);
+});
+
+test("only open workspaces and the selected chat within this project are indexed", () => {
+	const spaces = Array.from({length:60},(_,n)=>({id:"ws"+n}));
+	const tabs = [{workspaceId:"ws2"},{workspaceId:"ws2"},{workspaceId:"other"}];
+	assert.deepEqual(selectedSpaces(spaces,tabs,{workspaceId:"ws4"}),[spaces[2],spaces[4]]);
+	assert.deepEqual(selectedSpaces(spaces,[]),[]);
+});
+
+test("selected replies only authorize verified matches and invalidate missing requested IDs", () => {
+	const a=access({role:"viewer",scope:"p"});
+	a.filter("project.list",{},[{id:"p"}]);
+	a.filter("workspace.list",{projectId:"p"},[{id:"w",projectId:"p"}]);
+	const row=sessionId=>({workspaceId:"w",sessionId});
+	const params={workspaceId:"w",sessionIds:["s","x"]};
+	assert.deepEqual(a.request("session.list",params),{workspaceId:"w"});
+	a.filter("session.list",{workspaceId:"w"},[row("old"),row("s")]);
+	const rows=a.filter("session.list",params,[row("s"),row("closed"),{...row("x"),workspaceId:"other"}]);
+	assert.deepEqual(rows.map(r=>r.sessionId),["s"]);
+	a.filter("session.list",params,[]);
+	assert.ok(a.request("session.getMessages",row("old")));
+	for (const id of ["s","x","closed"]) assert.equal(a.request("session.getMessages",row(id)),undefined);
 });

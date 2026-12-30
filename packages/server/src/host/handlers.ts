@@ -1641,7 +1641,9 @@ const handlers: WsHandlers = {
 		if (!seesChats(ctx.protocolVersion) && isChatWorkspaceId(workspaceId)) {
 			throw new Error(`Unknown workspace: ${workspaceId}`);
 		}
-		const summaries = await listSessions(workspaceId, getWorkspace(workspaceId).worktreePath);
+		const cwd = getWorkspace(workspaceId).worktreePath;
+		if (params.sessionIds !== undefined) return listSessions(workspaceId, cwd, params.sessionIds);
+		const summaries = await listSessions(workspaceId, cwd);
 		return summaries.map((summary) => {
 			try {
 				return {

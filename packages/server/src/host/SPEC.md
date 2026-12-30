@@ -1441,3 +1441,7 @@ The host reads a snapshot through the agent barrel. It never exposes individual 
 ## BetterRail R8
 
 session.intercom reads only attached sessions through the session resource guard. The response omits attachments, working directories and unrelated extension entries.
+
+## R9.8.5
+
+session.list with sessionIds uses the selected read path and skips todo decoration. Omitting sessionIds still requests the complete list.

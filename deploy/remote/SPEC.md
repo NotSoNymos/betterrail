@@ -22,3 +22,12 @@ R9.6 uses a dedicated loopback WebSocket at /tabs for the local web UI. The host
 engine origin and listener host, projects only authorized placements and forwards scoped
 developer edits to the current desktop. A change requires a matching snapshot revision and
 an acknowledgement. No persisted queue, command replay or access to panel administration.
+
+R9.8.4. A scoped tunnel may request open tabs first. The desktop layout only narrows the
+engine-authorized results. Workspace indexes are connection-local, invalidated on membership
+changes, and never confer access. A history resume stamp covers the projected rows, not tool
+bodies. The host checks a matching prefix before sending a suffix and resets on divergence.
+
+## R9.8.5
+
+In open-only mode, group desktop IDs plus the active phone chat by workspace. The engine is authoritative for membership. A partial selection is never a full directory cache hit. Older engines may return extra rows, which are filtered before authorization.

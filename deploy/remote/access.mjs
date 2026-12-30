@@ -118,8 +118,11 @@ export function access(record) {
 			}
 			case "session.list": {
 				if (!hasSpace(p.workspaceId)) return [];
-				for (const [id, w] of sessions) if (w === p.workspaceId) sessions.delete(id);
-				const rows = r.filter((s) => valid(s.sessionId) && s.workspaceId === p.workspaceId);
+				const selected = p.sessionIds ? new Set(p.sessionIds) : undefined;
+				for (const [id, w] of sessions)
+					if (w === p.workspaceId && (!selected || selected.has(id))) sessions.delete(id);
+				const rows = r.filter((s) => valid(s.sessionId) && s.workspaceId === p.workspaceId &&
+					(!selected || selected.has(s.sessionId)));
 				for (const s of rows) sessions.set(s.sessionId, p.workspaceId);
 				return rows.map(summary);
 			}

@@ -1845,3 +1845,7 @@ held. A held run remains running and blocks settlement.
 ## BetterRail R8
 
 Protocol 151 adds session.intercom for a workspace-bound attached chat and optional loopPaused on SessionState. Older hosts omit the Intercom control.
+
+## R9.8.5
+
+An optional sessionIds on session.list asks only for named workspace sessions (up to 2001). An empty selection means no rows. This subset has no openTodos and cannot establish absence outside the selection.
