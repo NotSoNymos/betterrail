@@ -155,8 +155,9 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 				if (!active || useAppStore.getState().connectionGeneration !== generation) return;
 				const grouped: typeof currentStates = {};
 				for (const r of records) {
-					grouped[r.workspaceId] ??= {};
-					grouped[r.workspaceId][r.sessionId] = r;
+					const workspaceId = r.workspaceId;
+					grouped[workspaceId] ??= {};
+					grouped[workspaceId][r.sessionId] = r;
 				}
 				setCatalog(grouped);
 			})
