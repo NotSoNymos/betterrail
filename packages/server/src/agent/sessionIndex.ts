@@ -62,15 +62,16 @@ export class SessionIndex {
 			.get(dir, cwd, id);
 		return row && this.valid(dir, row) ? row.path : undefined;
 	}
-	rows(dir: string, cwd: string, all = false): Item[] {
-		const filter = all
-			? ""
-			: " AND (attention=1 OR path=(SELECT path FROM journal WHERE dir=?1 AND cwd=?2 ORDER BY updated DESC LIMIT 1))";
+	rows(dir: string, cwd: string, all = false, recent = false): Item[] {
+		const filter =
+			all || recent
+				? ""
+				: " AND (attention=1 OR path=(SELECT path FROM journal WHERE dir=?1 AND cwd=?2 ORDER BY updated DESC LIMIT 1))";
 		const rows = this.db
 			.query<Row, [string, string]>(
 				"SELECT id,path,stamp,body FROM journal WHERE dir=?1 AND cwd=?2" +
 					filter +
-					" ORDER BY updated DESC",
+					(recent ? " ORDER BY updated DESC LIMIT 4" : " ORDER BY updated DESC"),
 			)
 			.all(dir, cwd);
 		return rows.flatMap((row) =>

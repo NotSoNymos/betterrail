@@ -2310,7 +2310,7 @@ function index() {
 	return sessionIndex;
 }
 
-async function indexedRows(cwd: string, verify: boolean, all: boolean) {
+async function indexedRows(cwd: string, verify: boolean, all: boolean, recent = false) {
 	const catalog = index(),
 		dir = defaultSessionDirectory(cwd);
 	if (verify)
@@ -2328,7 +2328,7 @@ async function indexedRows(cwd: string, verify: boolean, all: boolean) {
 			},
 		);
 	if (catalog !== sessionIndex) throw new Error("Session index closed");
-	return catalog.rows(dir, cwd, all);
+	return catalog.rows(dir, cwd, all, recent);
 }
 
 export async function desktopSessionStates(
@@ -2374,8 +2374,8 @@ export async function desktopSessions(
 	}
 	if (!archive && selected.length) return selected;
 	try {
-		let rows = await indexedRows(cwd, archive, archive);
-		if (!archive && !rows.length) rows = await indexedRows(cwd, true, false);
+		let rows = await indexedRows(cwd, archive, archive, !archive);
+		if (!archive && !rows.length) rows = await indexedRows(cwd, true, false, true);
 		for (const { id, snapshot } of rows) {
 			if (sessions.has(id) || !sessionCanAttach(id, workspaceId)) continue;
 			selected.push({
@@ -2391,7 +2391,6 @@ export async function desktopSessions(
 				live: false,
 				state: stateFromDisk(id, snapshot),
 			});
-			if (!archive) break;
 		}
 		return selected;
 	} catch (error) {

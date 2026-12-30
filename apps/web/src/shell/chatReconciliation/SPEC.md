@@ -30,4 +30,4 @@ A failed placed transcript read is reported and leaves the session retryable in 
 
 ## R9.8.6
 
-Startup reconciliation is authoritative only for IDs in the request. Restore placement, direct routes and live sessions. An empty layout can use the newest indexed chat. Closed chats with unfinished tasks stay in history until explicitly opened. Never infer archive deletion from partial results.
+Startup reconciliation is authoritative only for IDs in the request. Restore placement, direct routes and live sessions. For an empty workspace the four most recent candidates can restore unfinished work, or the newest chat is used as fallback. Older closed chats remain available in history. Never infer archive deletion from partial results.

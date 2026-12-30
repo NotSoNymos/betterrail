@@ -47,6 +47,7 @@ export function WorkspaceChatHistory({
 	const generation = useAppStore((state) => state.connectionGeneration);
 	const [limit, setLimit] = useState(60);
 	const [loading, setLoading] = useState(false);
+	const [loadedGeneration, setLoadedGeneration] = useState<number>();
 	useEffect(() => {
 		if (!open) return;
 		let active = true;
@@ -73,6 +74,7 @@ export function WorkspaceChatHistory({
 					before.filter((c) => stillClosed.has(c.sessionId)).map((c) => c.sessionId),
 					rows.map((r) => r.sessionId),
 				);
+				setLoadedGeneration(generation);
 				store.noteClosedChats(
 					workspaceId,
 					rows.map((r) => ({
@@ -93,6 +95,7 @@ export function WorkspaceChatHistory({
 			active = false;
 		};
 	}, [open, workspaceId, generation, t]);
+	if (loadedGeneration === generation && !closed.length && !loading) return null;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
