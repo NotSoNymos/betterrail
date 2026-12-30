@@ -109,24 +109,45 @@ function pageStart(rows, end, initial = false) {
 	return start;
 }
 
+function stamp(rows, end) {
+	const hash = createHash("sha256");
+	for (let i = 0; i < end; i++) hash.update(JSON.stringify(rows[i]));
+	return hash.digest("base64url");
+}
+
 export function historyDelta(w, value) {
 	const rows = value.messages;
 	const previous = w.before?.messages;
 	let first = w.first ?? 0;
 	let cut = first;
+	const resume = w.resume;
+	let reset = !previous;
 	if (previous && first <= rows.length) {
 		while (cut < rows.length && cut < previous.length) {
 			const a = rows[cut], b = previous[cut];
 			if (a.role !== b.role || a.content !== b.content || a.block !== b.block) break;
 			cut++;
 		}
+	} else if (!previous && resume && Number.isSafeInteger(resume.first) &&
+		Number.isSafeInteger(resume.end) && resume.first >= 0 && resume.first < resume.end &&
+		resume.end <= rows.length && stamp(rows,resume.end) === resume.stamp) {
+		first = resume.first;
+		cut = resume.end;
+		reset = false;
 	}
-	// A rewind or large replacement starts a fresh tail. Normal appends retain older pages.
-	if (!previous || first >= rows.length || cut < pageStart(rows, rows.length, true)) {
-		first = cut = pageStart(rows, rows.length, true);
-	}
+	const tail = pageStart(rows, rows.length, true);
+	if (reset || first >= rows.length || cut < tail) first = cut = tail;
 	w.first = first;
-	return {...value, first, keep:cut - first, messages:rows.slice(cut)};
+	const result = {...value, first, keep:cut - first, messages:rows.slice(cut)};
+	if (w.stamped) result.stamp = stamp(rows,rows.length);
+	return result;
+}
+
+export function selectedSpaces(spaces, tabs, active) {
+	if (!tabs) return spaces;
+	const wanted = new Set(tabs.map(tab => tab.workspaceId));
+	if (active) wanted.add(active.workspaceId);
+	return spaces.filter(space => wanted.has(space.id));
 }
 
 const limit = 16 * 1024 * 1024;
@@ -381,10 +402,15 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		inFlight = { id: key, reply, timer: setTimeout(() => finish(false), 5000) };
 		desktop.send(JSON.stringify({ ...cmd, revision, id: key }));
 	}
+	const directory = new Map();
+	let currentProject, tabsOnly = false;
 	function syncTabs() {
 		if (!desktopTabs || socket.destroyed) return;
 		const tabs = desktopTabs.filter((tab) => auth.request("session.getMessages", tab));
 		const data = { tabs, revision: revision ?? "" };
+		if (tabsOnly && currentProject && desktopTabs.some(t =>
+			auth.project(t.workspaceId) === currentProject && !directory.has(t.workspaceId)))
+			data.unlisted = true;
 		const encoded = JSON.stringify(data);
 		if (lastLayout === encoded) return;
 		lastLayout = encoded;
@@ -397,6 +423,7 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		const params = auth.request(method, raw);
 		if (!params || pending.size >= 96 || socket.destroyed || ws.readyState !== WebSocket.OPEN)
 			return Promise.reject(new Error("Unavailable"));
+		if (method === "workspace.list") params.includeDiffStats = false;
 		const id = "local-" + randomUUID();
 		return new Promise((resolve, reject) => {
 			const timeout = setTimeout(() => {
@@ -425,24 +452,58 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		try {
 			const projects = await local("project.list", {});
 			const project = projects.find(p => p.id === raw.projectId) ?? projects[0];
+			if (raw.early === true) write({channel:"mobile.projects",data:{projects}});
 			const spaces = project ? await local("workspace.list", {projectId:project.id}) : [];
-			const rows = [];
+			for (const [id, entry] of directory)
+				if (entry.project !== auth.project(id)) directory.delete(id);
+			const onlyOpen = raw.openOnly === true;
+			const active = validId(raw.active?.sessionId) && validId(raw.active?.workspaceId)
+				? raw.active : undefined;
+			const needed = onlyOpen ? selectedSpaces(spaces,desktopTabs ?? [],active) : spaces;
 			let next = 0;
-			await Promise.all(Array.from({length:Math.min(6,spaces.length)}, async () => {
-				while (next < spaces.length) {
-					const workspaceId = spaces[next++].id;
+			const loaded = new Map();
+			await Promise.all(Array.from({length:Math.min(6,needed.length)}, async () => {
+				while (next < needed.length && !queuedStart) {
+					const workspaceId = needed[next++].id;
+					const cached = directory.get(workspaceId);
+					if (raw.reuse === true && cached && cached.project === project.id) {
+						loaded.set(workspaceId,cached.rows);
+						continue;
+					}
 					const list = await local("session.list", {workspaceId});
+					const rows = new Map();
 					for (const row of list) {
 						const title = String(row.title || row.firstPrompt || "").slice(0,160);
-						rows.push({...row,title,firstPrompt:undefined});
+						rows.set(row.sessionId,{...row,title,firstPrompt:undefined});
 					}
+					loaded.set(workspaceId,rows);
+					directory.delete(workspaceId);
+					directory.set(workspaceId,{project:project.id,rows});
+					while (directory.size > 64) directory.delete(directory.keys().next().value);
 				}
 			}));
 			if (socket.destroyed) return;
-			const visible = rows.filter(r => auth.request("session.getMessages", r));
+			if (queuedStart) return write({id,ok:false,error:"Проект изменился"});
+			const visible = [];
+			if (onlyOpen) {
+				const seen = new Set();
+				for (const ref of [...(desktopTabs ?? []),active]) {
+					if (!ref || seen.has(ref.sessionId)) continue;
+					const row = loaded.get(ref.workspaceId)?.get(ref.sessionId);
+					if (row && auth.request("session.getMessages",row)) {
+						visible.push(row);
+						seen.add(ref.sessionId);
+					}
+				}
+			} else {
+				for (const list of loaded.values())
+					for (const row of list.values()) if (auth.request("session.getMessages",row)) visible.push(row);
+			}
+			tabsOnly = onlyOpen;
+			currentProject = project?.id;
 			subscribers.add(syncTabs);
 			syncTabs();
-			write({id, ok:true, result:{projects,projectId:project?.id,spaces,rows:visible}});
+			write({id,ok:true,result:{projects,projectId:project?.id,spaces,rows:visible,openOnly:onlyOpen}});
 		} catch {
 			if (!socket.destroyed) write({id,ok:false,error:"Не удалось получить список чатов"});
 		} finally {
@@ -523,8 +584,26 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (!channels.has(packet.channel)) return;
 				const d = auth.push(packet.channel, packet.data);
 				if (!d) return;
-				if (packet.channel === "server.welcome") d.livePages = 1;
+				if (packet.channel === "server.welcome") {
+					d.livePages = 1;
+					d.fastDirectory = true;
+				}
+				const source = packet.data;
+				if (packet.channel === "session.created" || packet.channel === "workspace.removed")
+					directory.delete(source.workspaceId ?? source.id);
+				if (packet.channel === "project.updated") directory.clear();
+				if (packet.channel === "session.deleted")
+					for (const entry of directory.values()) entry.rows.delete(d.sessionId);
+				if (packet.channel === "session.state") {
+					const entry = directory.get(source.workspaceId)?.rows.get(d.sessionId);
+					if (entry) {
+						entry.state = d.state;
+						if (source.title) entry.title = String(source.title).slice(0,160);
+					}
+				}
 				if (watch && !auth.request(watch.method, watch.params)) leave();
+				if (tabsOnly && packet.channel === "session.state" && selected !== d.sessionId &&
+					!desktopTabs?.some(tab => tab.sessionId === d.sessionId)) return;
 				if (watch && d.sessionId === selected) {
 					if (packet.channel === "session.state") {
 						const state = JSON.stringify(d.state);
@@ -598,6 +677,8 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 					});
 				if (!packet.ok) return write({ id: packet.id, ok: false, error: "ПК отклонил запрос" });
 				packet = { id: packet.id, ok: true, result: auth.filter(method, params, packet.result) };
+				if (method === "session.create" || method === "chat.create")
+					directory.delete(packet.result.workspace.id);
 				if (method === "session.list")
 					for (const row of packet.result)
 						titles.set(row.sessionId, String(row.title || row.firstPrompt || "").slice(0, 120));
@@ -752,7 +833,8 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 					leave();
 					selected = params.sessionId;
 					watch = {id, token:raw.token, params, method, turn:0,
-						paged:method === "session.getMessages" && raw.paged === true};
+						paged:method === "session.getMessages" && raw.paged === true,
+						stamped:raw.stamped === true, resume:raw.resume};
 					void stream(watch);
 					continue;
 				}
