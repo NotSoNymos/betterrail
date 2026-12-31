@@ -1853,3 +1853,7 @@ An optional sessionIds on session.list asks only for named workspace sessions (u
 ## R9.8.6
 
 Optional desktop session.list startup selects placed IDs, a route target, live chats and an empty-layout fallback. archive requests omit todo decoration. Optional session.stateList modes cached and verify return live, attention and recent state only. The original methods without options retain full semantics.
+
+## R9.8.7
+
+Optional mobileFrom selects a bounded compact transcript. mobileNext is the next source offset. previewOnly reads the latest successful HTML/SVG visualize result for that session. No path is accepted.

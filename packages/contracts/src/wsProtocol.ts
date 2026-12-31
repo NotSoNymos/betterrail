@@ -1519,8 +1519,15 @@ export interface WsMethodMap {
 		result: IntercomLine[];
 	};
 	"session.getMessages": {
-		params: { sessionId: string; workspaceId: string };
-		result: { summary: SessionSummary; messages: TranscriptMessage[] };
+		params: { sessionId: string; workspaceId: string; mobileFrom?: number; previewOnly?: boolean };
+		result: {
+			summary: SessionSummary;
+			messages: TranscriptMessage[];
+			mobileRows?: unknown[];
+			mobileNext?: number;
+			mockup?: string;
+			preview?: { title: string; svg: boolean; content: string };
+		};
 	};
 	"session.resources": {
 		params: { workspaceId: string; sessionId: string };

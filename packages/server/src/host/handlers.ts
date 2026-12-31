@@ -355,6 +355,7 @@ import {
 	mcpTestConnection,
 	mcpUpdate,
 } from "./mcp";
+import { latestMockup, mobileSlice } from "./mobileTranscript";
 import { resolveNewChatModel } from "./newChatModel";
 import {
 	packagesCheckUpdates,
@@ -1699,8 +1700,27 @@ const handlers: WsHandlers = {
 	},
 	"session.activityList": () => [],
 	"session.intercom": (p) => sessionIntercom(p.sessionId, p.workspaceId),
-	"session.getMessages": (p) => {
-		return getSessionMessages(p.sessionId, p.workspaceId, getWorkspace(p.workspaceId).worktreePath);
+	"session.getMessages": async (p) => {
+		const result = await getSessionMessages(
+			p.sessionId,
+			p.workspaceId,
+			getWorkspace(p.workspaceId).worktreePath,
+		);
+		if (p.mobileFrom === undefined) return result;
+		const { queue: _queue, ...summary } = result.summary;
+		const mockup = latestMockup(result.messages);
+		if (p.previewOnly) {
+			if (!mockup) throw new Error("No mockup");
+			const { content } = readFile(p.workspaceId, mockup.path, { maxBytes: 2 * 1024 * 1024 });
+			if (!content) throw new Error("Empty mockup");
+			return { summary, messages: [], preview: { title: mockup.title, svg: mockup.svg, content } };
+		}
+		return {
+			summary,
+			messages: [],
+			...mobileSlice(result.messages, p.mobileFrom),
+			...(mockup ? { mockup: mockup.title } : {}),
+		};
 	},
 	"mcp.list": (params) => mcpList(params),
 	"mcp.add": (params) => mcpAdd(params),

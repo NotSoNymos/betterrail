@@ -31,3 +31,7 @@ bodies. The host checks a matching prefix before sending a suffix and resets on 
 ## R9.8.5
 
 In open-only mode, group desktop IDs plus the active phone chat by workspace. The engine is authoritative for membership. A partial selection is never a full directory cache hit. Older engines may return extra rows, which are filtered before authorization.
+
+## R9.8.7
+
+Reassemble bounded engine slices under the existing session ACL. Preview is a read of the current watch, guarded by scope and token. No file path RPC. A failed watch must not terminate the control connection.

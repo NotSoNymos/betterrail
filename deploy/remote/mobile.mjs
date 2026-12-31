@@ -10,6 +10,7 @@ const methods = new Set([
 	"mobile.leave",
 	"mobile.older",
 	"mobile.steps",
+	"mobile.preview",
 	"ask.answer",
 	"desktop.edit",
 	"project.list",
@@ -422,23 +423,28 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 	socket.once("close", () => subscribers.delete(syncTabs));
 	let selected, form, watch, starting = false, heartbeat, queuedStart;
 	// These IDs cannot collide with phone RPCs. Local reads use the same ACLs as ordinary calls.
-	function local(method, raw) {
+	function local(method, raw, previewOnly = false) {
 		const params = auth.request(method, raw);
 		if (!params || pending.size >= 96 || socket.destroyed || ws.readyState !== WebSocket.OPEN)
 			return Promise.reject(new Error("Unavailable"));
 		if (method === "workspace.list") params.includeDiffStats = false;
 		if (method === "session.list" && Array.isArray(raw.sessionIds)) params.sessionIds = raw.sessionIds;
+		if (method === "session.getMessages") {
+			params.mobileFrom = 0;
+			if (previewOnly) params.previewOnly = true;
+		}
 		const id = "local-" + randomUUID();
 		return new Promise((resolve, reject) => {
 			const timeout = setTimeout(() => {
-				pending.delete(id);
+				pending.delete(request.key);
 				reject(new Error("Engine timeout"));
 			}, 25000).unref();
-			pending.set(id, {method, params, watch, finish: result => {
+			const request={key:id,method, params, watch, finish: result => {
 				clearTimeout(timeout);
 				if (result === undefined) reject(new Error("Unavailable"));
 				else resolve(result);
-			}});
+			}};
+			pending.set(id, request);
 			ws.send(JSON.stringify({id, method, params}));
 		});
 	}
@@ -570,7 +576,7 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 		} catch {
 			if (watch !== w) return;
 			if (w.id) { write({id:w.id,ok:false,error:"Не удалось открыть вкладку"}); w.id = undefined; }
-			else end(); // reconnect with a fresh baseline
+			else write({channel:"live.error", data:{sessionId:selected,token:w.token}});
 			leave();
 		} finally {
 			w.busy = false;
@@ -688,7 +694,46 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 							"Сообщение не принято. Обновите чат и проверьте состояние агента и модели на ПК.",
 					});
 				if (!packet.ok) return write({ id: packet.id, ok: false, error: "ПК отклонил запрос" });
-				packet = { id: packet.id, ok: true, result: auth.filter(method, params, packet.result) };
+				const reply = packet.result;
+				packet = { id: packet.id, ok: true, result: auth.filter(method, params, reply) };
+				if (method === "session.getMessages" && item.finish) {
+					if (item.watch !== watch) return item.finish();
+					if (params.previewOnly) {
+						const preview = reply.preview;
+						if (
+							typeof preview?.content !== "string" ||
+							Buffer.byteLength(preview.content) > 2 * 1024 * 1024
+						)
+							return item.finish();
+						return item.finish({
+							title: String(preview.title || "Макет").slice(0, 120),
+							svg: preview.svg === true,
+							content: preview.content,
+						});
+					}
+					if (Array.isArray(reply.mobileRows)) {
+						item.bytes = (item.bytes || 0) + raw.length;
+						if (item.bytes > 48 * 1024 * 1024) return item.finish();
+						item.rows ??= [];
+						for (const row of reply.mobileRows) item.rows.push(row);
+						if (reply.mobileNext !== undefined) {
+							if (
+								reply.mobileNext !== item.rows.length ||
+								reply.mobileNext <= params.mobileFrom ||
+								pending.size >= 96
+							)
+								return item.finish();
+							params.mobileFrom = reply.mobileNext;
+							const id = "local-" + randomUUID();
+							pending.set(id, item);
+							item.key = id;
+							ws.send(JSON.stringify({ id, method, params }));
+							return;
+						}
+						packet.result.messages = item.rows;
+						if (typeof reply.mockup === "string") packet.result.mockup = reply.mockup.slice(0, 120);
+					}
+				}
 				if (method === "session.create" || method === "chat.create")
 					directory.delete(packet.result.workspace.id);
 				if (method === "session.list")
@@ -781,6 +826,34 @@ export function serveMobile(socket, port, record, { root, audit, allowPrompt }) 
 				if (--budget < 0) return end();
 				seen.add(id);
 				if (method === "mobile.start") { void start(id, raw); continue; }
+				if (method === "mobile.preview") {
+					const w = watch;
+					if (
+						!w?.before?.mockup ||
+						w.method !== "session.getMessages" ||
+						raw?.token !== w.token ||
+						raw.sessionId !== selected ||
+						raw.workspaceId !== w.params.workspaceId ||
+						!auth.request(w.method, w.params) ||
+						w.previewing
+					) {
+						deny(id);
+						continue;
+					}
+					w.previewing = true;
+					void local(w.method, w.params, true)
+						.then((result) => {
+							if (watch !== w || !auth.request(w.method, w.params)) return deny(id);
+							write({ id, ok: true, result });
+						})
+						.catch(() =>
+							write({ id, ok: false, error: "Макет недоступен. Проверьте файл на ПК (до 2 МиБ)." }),
+						)
+						.finally(() => {
+							w.previewing = false;
+						});
+					continue;
+				}
 				if (method === "mobile.steps") {
 					const w = watch;
 					if (!w?.paged || !w.before || raw?.token !== w.token ||

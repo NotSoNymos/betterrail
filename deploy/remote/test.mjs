@@ -121,7 +121,7 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 	const engine = new WebSocketServer({host:"127.0.0.1",port:0});
 	await once(engine,"listening");
 	const scope = {workspaceId:"w",sessionId:"s"};
-	let peer, delayed;
+	let peer, delayed, sliced;
 	const calls = [], selections = [];
 	const messages = [{role:"user",content:"first"}];
 	const results = {
@@ -141,6 +141,16 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 			if (!method) return;
 			calls.push(method);
 			if (method === "session.list") selections.push(params.sessionIds);
+			if (sliced && method === "session.getMessages") {
+				assert.equal(params.path, undefined);
+				if (sliced === "fail") return ws.send(JSON.stringify({id,ok:false}));
+				const chunk = params.previewOnly
+					? {preview:{title:"Mock",content:"<b>latest</b>",svg:false}}
+					: params.mobileFrom === 0
+						? {mobileRows:[{role:"user",content:"hello"}],mobileNext:1}
+						: {mobileRows:[{role:"assistant",content:"done"}],mockup:"Mock"};
+				return ws.send(JSON.stringify({id,ok:true,result:{summary:scope,messages:[],...chunk}}));
+			}
 			const reply = () => ws.send(JSON.stringify({id,ok:true,result:results[method]}));
 			if (id && method === "session.getMessages" && delayed === true) delayed = reply;
 			else reply();
@@ -282,6 +292,21 @@ test("one startup call, scoped stream, deltas, no idle reads and clean unsubscri
 	event({type:"message_end"});
 	await new Promise(resolve=>setTimeout(resolve,220));
 	assert.equal(calls.length,count);
+	sliced = true;
+	send("m35","session.getMessages",{...scope,token:7,paged:true});
+	const page = (await next()).data.result;
+	assert.equal(page.mockup,"Mock");
+	assert.deepEqual(page.messages.map(m=>m.content),["hello","done"]);
+	assert.equal((await next()).ok,true);
+	send("m36","mobile.preview",{...scope,token:6});
+	assert.equal((await next()).ok,false);
+	send("m37","mobile.preview",{...scope,token:7,path:"old.html"});
+	assert.equal((await next()).result.content,"<b>latest</b>");
+	sliced = "fail";
+	event({type:"agent_end"});
+	assert.equal((await next()).channel,"live.error");
+	send("m38","mobile.leave");
+	assert.equal((await next()).ok,true);
 });
 
 test("page budgets keep long messages whole and rewind resets the cursor", () => {

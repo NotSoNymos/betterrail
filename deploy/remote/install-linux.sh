@@ -61,4 +61,4 @@ test -L "$link"
 test "$target" -ef "$link"
 cmp -s betterrail "$target"
 trap - ERR
-echo "BetterRail R9.8.6 installed: $target"
+echo "BetterRail R9.8.7 installed: $target"

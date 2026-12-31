@@ -1449,3 +1449,7 @@ session.list with sessionIds uses the selected read path and skips todo decorati
 ## R9.8.6
 
 Desktop startup and archive requests use distinct read paths. Only selected tabs need todo counts. Full session.list and session.stateList remain compatible.
+
+## R9.8.7
+
+Mobile projections omit tool arguments, thinking and image bytes except interaction metadata. Cap each batch at 4 MiB. Resolve the last successful visualize file inside its workspace, without before, only on request.
